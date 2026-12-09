@@ -1,0 +1,718 @@
+<!doctype html>
+<html lang="id">
+
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Analisis Lokasi - UsahaCerdas</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+  <link rel="icon" type="image/svg+xml" href="assets/logo.svg">
+  <link rel="stylesheet" href="style.css">
+</head>
+
+<body>
+  <aside>
+    <a class="brand" href="index.html">
+      <img class="logo" src="assets/logo.svg" alt="Logo UsahaCerdas">
+      <div><b>UsahaCerdas</b><small>Platform Pendamping Usaha</small></div>
+    </a>
+    <nav id="nav"></nav>
+  </aside>
+
+  <div class="wrap">
+    <header>
+      <input id="global-search" placeholder="Cari menu, produk, atau jasa...">
+      <div class="hr">
+        <a href="keranjang.html">🛒 Keranjang (<span id="cc">0</span>)</a>
+        <span>Profil</span>
+      </div>
+    </header>
+    <main id="main"></main>
+  </div>
+
+  <div id="t" class="toast"></div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="supabase/config.js"></script>
+  <script src="supabase/client.js"></script>
+  <script src="app.js"></script>
+  <script>
+    // Cakupan wilayah awal: Sumatera Utara, Aceh, Sumatera Barat, Riau
+    const ALLOWED_PROVINCES = ['Sumatera Utara', 'Aceh', 'Sumatera Barat', 'Riau'];
+    const REGION_BOUNDS = { minLat: -3.6, maxLat: 6.2, minLon: 94.8, maxLon: 104.2 };
+
+    const PRESETS = [
+      // Sumatera Utara
+      { name: 'Jl. Gatot Subroto', province: 'Sumatera Utara', displayName: 'Jl. Gatot Subroto, Medan, Sumatera Utara', score: 87, lat: 3.5897, lon: 98.6592 },
+      { name: 'Jl. Setia Budi', province: 'Sumatera Utara', displayName: 'Jl. Setia Budi, Medan Selayang, Sumatera Utara', score: 82, lat: 3.5688, lon: 98.6416 },
+      { name: 'USU / Dr. Mansyur', province: 'Sumatera Utara', displayName: 'Jl. Dr. Mansyur, Padang Bulan, Medan, Sumatera Utara', score: 91, lat: 3.5625, lon: 98.6566 },
+      { name: 'Jl.Sisingamangaraja', province: 'Sumatera Utara', displayName: 'Jl. Sisingamangaraja, Medan Kota, Sumatera Utara', score: 79, lat: 3.5742, lon: 98.6865 },
+      { name: 'Medan Johor', province: 'Sumatera Utara', displayName: 'Medan Johor, Kota Medan, Sumatera Utara', score: 84, lat: 3.5326, lon: 98.6722 },
+      { name: 'Medan Denai', province: 'Sumatera Utara', displayName: 'Medan Denai, Kota Medan, Sumatera Utara', score: 74, lat: 3.5795, lon: 98.7120 },
+      { name: 'Medan Marelan', province: 'Sumatera Utara', displayName: 'Medan Marelan, Kota Medan, Sumatera Utara', score: 68, lat: 3.6945, lon: 98.6535 },
+      { name: 'Kota Binjai', province: 'Sumatera Utara', displayName: 'Kota Binjai, Sumatera Utara', score: 78, lat: 3.6001, lon: 98.4854 },
+      { name: 'Pematangsiantar', province: 'Sumatera Utara', displayName: 'Kota Pematangsiantar, Sumatera Utara', score: 80, lat: 2.9595, lon: 99.0687 },
+      // Aceh
+      { name: 'Banda Aceh (Peunayong)', province: 'Aceh', displayName: 'Peunayong, Kuta Alam, Kota Banda Aceh, Aceh', score: 86, lat: 5.5577, lon: 95.3222 },
+      { name: 'Lhokseumawe', province: 'Aceh', displayName: 'Kota Lhokseumawe, Aceh', score: 79, lat: 5.1801, lon: 97.1507 },
+      { name: 'Langsa', province: 'Aceh', displayName: 'Kota Langsa, Aceh', score: 76, lat: 4.4683, lon: 97.9683 },
+      { name: 'Meulaboh', province: 'Aceh', displayName: 'Meulaboh, Aceh Barat, Aceh', score: 74, lat: 4.1363, lon: 96.1285 },
+      // Sumatera Barat
+      { name: 'Padang (Khatib Sulaiman)', province: 'Sumatera Barat', displayName: 'Jl. Khatib Sulaiman, Kota Padang, Sumatera Barat', score: 88, lat: -0.9142, lon: 100.3596 },
+      { name: 'Bukittinggi (Jam Gadang)', province: 'Sumatera Barat', displayName: 'Jam Gadang, Kota Bukittinggi, Sumatera Barat', score: 90, lat: -0.3051, lon: 100.3695 },
+      { name: 'Payakumbuh', province: 'Sumatera Barat', displayName: 'Kota Payakumbuh, Sumatera Barat', score: 78, lat: -0.2159, lon: 100.6334 },
+      { name: 'Kota Solok', province: 'Sumatera Barat', displayName: 'Kota Solok, Sumatera Barat', score: 75, lat: -0.7905, lon: 100.6540 },
+      // Riau
+      { name: 'Pekanbaru (Jl. Sudirman)', province: 'Riau', displayName: 'Jl. Jenderal Sudirman, Kota Pekanbaru, Riau', score: 89, lat: 0.5071, lon: 101.4478 },
+      { name: 'Kota Dumai', province: 'Riau', displayName: 'Kota Dumai, Riau', score: 80, lat: 1.6671, lon: 101.4432 },
+      { name: 'Duri, Bengkalis', province: 'Riau', displayName: 'Duri, Mandau, Kabupaten Bengkalis, Riau', score: 77, lat: 1.2817, lon: 101.2165 },
+      { name: 'Bangkinang, Kampar', province: 'Riau', displayName: 'Bangkinang, Kabupaten Kampar, Riau', score: 74, lat: 0.3360, lon: 101.0250 }
+    ];
+
+    const LAY = { buf: true, heat: true, comp: true, sat: false };
+    let activeProvince = 'Semua';
+    let map = null;
+    let streetTiles = null;
+    let satTiles = null;
+    let overlayGroup = null;
+    let currentLoc = null;
+    let searchTimer = null;
+    let lastResults = [];
+    let offlineZoom = 1;
+
+    function isInRegionBounds(lat, lon) {
+      return (
+        lat >= REGION_BOUNDS.minLat &&
+        lat <= REGION_BOUNDS.maxLat &&
+        lon >= REGION_BOUNDS.minLon &&
+        lon <= REGION_BOUNDS.maxLon
+      );
+    }
+
+    function detectAllowedProvince(textOrAddr) {
+      let stateStr = '';
+      let fullStr = '';
+      if (typeof textOrAddr === 'string') {
+        fullStr = textOrAddr.toLowerCase();
+      } else if (textOrAddr && typeof textOrAddr === 'object') {
+        const addr = textOrAddr.address || {};
+        stateStr = String(addr.state || textOrAddr.province || '').toLowerCase();
+        fullStr = (stateStr + ' ' + String(textOrAddr.display_name || textOrAddr.displayName || '')).toLowerCase();
+      }
+      const target = stateStr || fullStr;
+      if (target.includes('kepulauan riau') || target.includes('riau islands')) return null;
+      if (target.includes('sumatera utara') || target.includes('north sumatra') || target.includes('sumut')) return 'Sumatera Utara';
+      if (target.includes('aceh')) return 'Aceh';
+      if (target.includes('sumatera barat') || target.includes('west sumatra') || target.includes('sumbar')) return 'Sumatera Barat';
+      if (/\briau\b/.test(target)) return 'Riau';
+
+      // Periksa juga pada display_name lengkap jika state kosong
+      if (fullStr && fullStr !== target) {
+        if (fullStr.includes('kepulauan riau') || fullStr.includes('riau islands')) return null;
+        if (fullStr.includes('sumatera utara') || fullStr.includes('north sumatra')) return 'Sumatera Utara';
+        if (fullStr.includes('aceh')) return 'Aceh';
+        if (fullStr.includes('sumatera barat') || fullStr.includes('west sumatra')) return 'Sumatera Barat';
+        if (/\briau\b/.test(fullStr)) return 'Riau';
+      }
+      return null;
+    }
+
+    function hashSeed(lat, lon) {
+      const v = Math.abs(Math.sin(lat * 12.9898 + lon * 78.233) * 43758.5453);
+      return v - Math.floor(v);
+    }
+
+    function buildLocationData({ name, displayName, province, lat, lon, score }) {
+      const seed = hashSeed(lat, lon);
+      const calcScore = typeof score === 'number' ? score : Math.round(68 + seed * 26);
+      const competitors = Math.max(4, Math.round(6 + ((seed * 17) % 16)));
+      const consumers = Math.round((750 + (calcScore - 60) * 48 + seed * 250) / 50) * 50;
+      const competitionLevel = competitors <= 9 ? 'Rendah' : competitors <= 15 ? 'Sedang' : 'Cukup Tinggi';
+      const access = calcScore >= 84 ? 'Sangat Baik' : calcScore >= 75 ? 'Baik' : 'Cukup Baik';
+      const resolvedProvince = province || detectAllowedProvince(displayName || '') || 'Sumatera Utara';
+      return {
+        name: name || 'Lokasi Terpilih',
+        province: resolvedProvince,
+        displayName: displayName || `${name}, ${resolvedProvince}`,
+        lat: Number(lat),
+        lon: Number(lon),
+        score: calcScore,
+        competitors,
+        consumers,
+        competitionLevel,
+        access
+      };
+    }
+
+    function generateCompetitors(loc) {
+      const types = ['Kedai Kopi', 'Warung Makan', 'Minimarket', 'Laundry', 'Kafe & Snack', 'Toko Minuman'];
+      const count = Math.min(8, Math.max(4, Math.round(loc.competitors / 2)));
+      const pts = [];
+      for (let i = 0; i < count; i++) {
+        const s1 = hashSeed(loc.lat + i * 0.13, loc.lon + i * 0.29);
+        const s2 = hashSeed(loc.lat - i * 0.21, loc.lon + i * 0.17);
+        const angle = (i / count) * Math.PI * 2 + s1 * 0.8;
+        const dist = 0.002 + s2 * 0.006;
+        pts.push({
+          lat: loc.lat + Math.cos(angle) * dist,
+          lon: loc.lon + Math.sin(angle) * dist,
+          label: types[i % types.length] + ' Sekitar #' + (i + 1)
+        });
+      }
+      return pts;
+    }
+
+    function selectLocation(locInput, flyZoom) {
+      currentLoc = buildLocationData(locInput);
+      state.selectedLocation = currentLoc;
+      const presetIdx = LOK.findIndex(l => l[0].toLowerCase() === currentLoc.name.toLowerCase());
+      if (presetIdx >= 0) state.lokI = presetIdx;
+      saveState(state);
+
+      const box = document.getElementById('sug');
+      if (box) box.innerHTML = '';
+      const sq = document.getElementById('sq');
+      if (sq) sq.value = currentLoc.name;
+
+      updateDetailsUI();
+      updateQuickChips();
+      updateMapView(flyZoom || 15);
+    }
+
+    function setProvinceFilter(prov) {
+      activeProvince = prov;
+      updateQuickChips();
+    }
+
+    function updateQuickChips() {
+      const provWrap = document.getElementById('prov-tabs');
+      if (provWrap) {
+        provWrap.innerHTML = ['Semua', ...ALLOWED_PROVINCES]
+          .map(
+            p =>
+              `<button type="button" class="chip ${activeProvince === p ? 'on' : ''}" onclick="setProvinceFilter('${p}')">${p}</button>`
+          )
+          .join('');
+      }
+      const wrap = document.getElementById('qchips');
+      if (!wrap) return;
+      const filtered = PRESETS.map((p, idx) => ({ ...p, idx })).filter(
+        p => activeProvince === 'Semua' || p.province === activeProvince
+      );
+      const shown = activeProvince === 'Semua' ? [filtered[0], filtered[2], filtered[9], filtered[13], filtered[14], filtered[17]].filter(Boolean) : filtered;
+      wrap.innerHTML = shown
+        .map(p => {
+          const on = currentLoc && currentLoc.name.toLowerCase() === p.name.toLowerCase();
+          return `<button type="button" class="chip ${on ? 'on' : ''}" onclick="pickPreset(${p.idx})">${escHtml(p.name)}</button>`;
+        })
+        .join('');
+    }
+
+    function pickPreset(idx) {
+      const p = PRESETS[idx];
+      if (!p) return;
+      selectLocation(p, 15);
+    }
+
+    function updateDetailsUI() {
+      const loc = currentLoc;
+      const statsEl = document.getElementById('loc-stats');
+      const detailEl = document.getElementById('loc-detail');
+      if (statsEl) {
+        statsEl.innerHTML = `
+          ${stat('Skor potensi', loc.score + ' / 100')}
+          ${stat('Jumlah kompetitor', loc.competitors + ' usaha')}
+          ${stat('Estimasi konsumen', loc.consumers.toLocaleString('id-ID') + ' orang')}
+        `;
+      }
+      if (detailEl) {
+        detailEl.innerHTML = `
+          <b>Detail lokasi</b>
+          <div class="item"><span class="muted">Lokasi</span><b style="text-align:right">${escHtml(loc.name)}</b></div>
+          <div class="item"><span class="muted">Provinsi</span><span class="tag">${escHtml(loc.province)}</span></div>
+          <div class="item"><span class="muted">Alamat</span><span style="text-align:right;font-size:12px">${escHtml(loc.displayName)}</span></div>
+          <div class="item"><span class="muted">Koordinat</span><span>${loc.lat.toFixed(5)}, ${loc.lon.toFixed(5)}</span></div>
+          <div class="item"><span class="muted">Potensi konsumen</span><span class="tag ${loc.score >= 80 ? '' : 'w'}">${loc.score >= 84 ? 'Tinggi' : loc.score >= 74 ? 'Baik' : 'Sedang'}</span></div>
+          <div class="item"><span class="muted">Kompetitor</span><span>${escHtml(loc.competitionLevel)}</span></div>
+          <div class="item"><span class="muted">Aksesibilitas</span><span>${escHtml(loc.access)}</span></div>
+          <div class="row">
+            <a class="btn" href="rekomendasi.html">Lihat Rekomendasi</a>
+            <a class="btn g" target="_blank" rel="noopener" href="https://www.google.com/maps?q=${loc.lat},${loc.lon}">Buka di Google Maps</a>
+          </div>
+        `;
+      }
+    }
+
+    function drawLeafletOverlays() {
+      if (!map || !overlayGroup || !currentLoc) return;
+      overlayGroup.clearLayers();
+
+      if (LAY.heat) {
+        L.circle([currentLoc.lat, currentLoc.lon], {
+          radius: 1400,
+          color: 'transparent',
+          fillColor: '#2468e8',
+          fillOpacity: 0.08
+        }).addTo(overlayGroup);
+        L.circle([currentLoc.lat, currentLoc.lon], {
+          radius: 600,
+          color: 'transparent',
+          fillColor: '#2468e8',
+          fillOpacity: 0.14
+        }).addTo(overlayGroup);
+      }
+
+      if (LAY.buf) {
+        L.circle([currentLoc.lat, currentLoc.lon], {
+          radius: 1000,
+          color: '#2468e8',
+          weight: 2,
+          dashArray: '6 5',
+          fillColor: '#2468e8',
+          fillOpacity: 0.08
+        })
+          .bindTooltip('Radius 1 km dari lokasi terpilih')
+          .addTo(overlayGroup);
+      }
+
+      if (LAY.comp) {
+        generateCompetitors(currentLoc).forEach(c => {
+          L.circleMarker([c.lat, c.lon], {
+            radius: 6,
+            color: '#fff',
+            weight: 2,
+            fillColor: '#e67e22',
+            fillOpacity: 0.95
+          })
+            .bindPopup(`<b>${escHtml(c.label)}</b><br><span style="color:#66758b">Kompetitor dalam radius 1 km</span>`)
+            .addTo(overlayGroup);
+        });
+      }
+
+      const mainMarker = L.circleMarker([currentLoc.lat, currentLoc.lon], {
+        radius: 10,
+        color: '#ffffff',
+        weight: 3,
+        fillColor: '#123f7a',
+        fillOpacity: 1
+      })
+        .bindPopup(
+          `<b>${escHtml(currentLoc.name)}</b><br><span style="color:#66758b">${escHtml(currentLoc.province)} • Skor: <b>${currentLoc.score}/100</b></span>`
+        )
+        .addTo(overlayGroup);
+      mainMarker.openPopup();
+    }
+
+    function updateMapView(zoom) {
+      if (map && typeof L !== 'undefined') {
+        map.flyTo([currentLoc.lat, currentLoc.lon], zoom || map.getZoom(), { duration: 0.75 });
+        drawLeafletOverlays();
+        const zmEl = document.getElementById('zm');
+        if (zmEl) zmEl.textContent = zoom || map.getZoom();
+      } else {
+        renderOfflineSvg();
+      }
+    }
+
+    function toggleLayer(key, checked) {
+      LAY[key] = checked;
+      if (map && typeof L !== 'undefined') {
+        if (key === 'sat') {
+          if (checked) {
+            if (map.hasLayer(streetTiles)) map.removeLayer(streetTiles);
+            satTiles.addTo(map);
+          } else {
+            if (map.hasLayer(satTiles)) map.removeLayer(satTiles);
+            streetTiles.addTo(map);
+          }
+        }
+        drawLeafletOverlays();
+      } else {
+        renderOfflineSvg();
+      }
+    }
+
+    function focusCurrent() {
+      if (!currentLoc) return;
+      if (map) {
+        map.flyTo([currentLoc.lat, currentLoc.lon], 15, { duration: 0.6 });
+      } else {
+        offlineZoom = 2;
+        renderOfflineSvg();
+      }
+    }
+
+    function useMyLocation() {
+      if (!navigator.geolocation) {
+        toast('Browser tidak mendukung deteksi lokasi otomatis');
+        return;
+      }
+      toast('Mendeteksi lokasi perangkat kamu...');
+      navigator.geolocation.getCurrentPosition(
+        pos => {
+          const lat = pos.coords.latitude;
+          const lon = pos.coords.longitude;
+          reverseAndSelect(lat, lon, 'Lokasi Saya');
+        },
+        () => {
+          toast('Izin lokasi ditolak atau tidak tersedia');
+        },
+        { enableHighAccuracy: true, timeout: 8000 }
+      );
+    }
+
+    function reverseAndSelect(lat, lon, fallbackName) {
+      if (!isInRegionBounds(lat, lon)) {
+        toast('Lokasi di luar cakupan! Saat ini hanya tersedia Sumatera Utara, Aceh, Sumatera Barat, dan Riau.');
+        return;
+      }
+      if (typeof fetch !== 'function') {
+        selectLocation(
+          {
+            name: fallbackName || `Titik ${lat.toFixed(4)}, ${lon.toFixed(4)}`,
+            province: 'Sumatera Utara',
+            displayName: `${lat.toFixed(5)}, ${lon.toFixed(5)}`,
+            lat,
+            lon
+          },
+          15
+        );
+        return;
+      }
+
+      fetch(`https://nominatim.openstreetmap.org/reverse?format=json&addressdetails=1&lat=${lat}&lon=${lon}&accept-language=id`)
+        .then(r => (r.ok ? r.json() : null))
+        .then(data => {
+          if (!data || !data.display_name) {
+            toast('Gagal mengenali wilayah titik ini');
+            return;
+          }
+          const prov = detectAllowedProvince(data);
+          if (!prov) {
+            toast('Titik di luar wilayah layanan (Sumatera Utara, Aceh, Sumatera Barat, Riau).');
+            return;
+          }
+          const addr = data.address || {};
+          const shortName =
+            addr.road || addr.suburb || addr.village || addr.neighbourhood || addr.city_district || addr.city || fallbackName || 'Lokasi Terpilih';
+          selectLocation(
+            {
+              name: shortName,
+              province: prov,
+              displayName: data.display_name,
+              lat,
+              lon
+            },
+            map ? Math.max(14, map.getZoom()) : 15
+          );
+        })
+        .catch(() => {
+          toast('Tidak dapat memverifikasi wilayah secara online');
+        });
+    }
+
+    function renderSuggestions(items, loading) {
+      const box = document.getElementById('sug');
+      if (!box) return;
+      lastResults = items;
+      if (loading && !items.length) {
+        box.innerHTML = '<div class="sg muted">Mencari lokasi di Sumatera Utara, Aceh, Sumatera Barat, dan Riau...</div>';
+        return;
+      }
+      if (!items.length) {
+        box.innerHTML =
+          '<div class="sg muted">Lokasi tidak ditemukan atau berada di luar wilayah layanan saat ini (<b>Sumatera Utara, Aceh, Sumatera Barat, Riau</b>).</div>';
+        return;
+      }
+      box.innerHTML = items
+        .map(
+          (item, i) => `
+            <div class="sg" onclick="pickSearchResult(${i})">
+              📍 <b>${escHtml(item.name)}</b> <span class="tag" style="margin-left:4px">${escHtml(item.province)}</span>
+              <div class="muted" style="font-size:12px;margin-top:2px">${escHtml(item.displayName)}</div>
+            </div>
+          `
+        )
+        .join('');
+    }
+
+    function pickSearchResult(idx) {
+      const item = lastResults[idx];
+      if (!item) return;
+      selectLocation(item, 15);
+    }
+
+    function localMatches(q) {
+      const ql = q.toLowerCase();
+      return PRESETS.filter(
+        p =>
+          p.name.toLowerCase().includes(ql) ||
+          p.displayName.toLowerCase().includes(ql) ||
+          p.province.toLowerCase().includes(ql)
+      ).sort((a, b) => {
+        const rank = p => {
+          const n = p.name.toLowerCase();
+          if (n === ql) return 0;
+          if (n.startsWith(ql)) return 1;
+          if (n.includes(ql)) return 2;
+          if (p.province.toLowerCase().includes(ql)) return 3;
+          return 4;
+        };
+        return rank(a) - rank(b);
+      });
+    }
+
+    async function fetchNominatim(q) {
+      if (typeof fetch !== 'function') return [];
+      const viewbox = `${REGION_BOUNDS.minLon},${REGION_BOUNDS.maxLat},${REGION_BOUNDS.maxLon},${REGION_BOUNDS.minLat}`;
+      try {
+        const res = await fetch(
+          `https://nominatim.openstreetmap.org/search?format=json&addressdetails=1&limit=10&countrycodes=id&viewbox=${viewbox}&bounded=1&accept-language=id&q=${encodeURIComponent(q)}`
+        );
+        if (!res.ok) return [];
+        const arr = await res.json();
+        if (!Array.isArray(arr)) return [];
+        const valid = [];
+        arr.forEach(item => {
+          const lat = parseFloat(item.lat);
+          const lon = parseFloat(item.lon);
+          const prov = detectAllowedProvince(item);
+          if (!prov || !isInRegionBounds(lat, lon)) return;
+          const parts = (item.display_name || '').split(',').map(s => s.trim());
+          valid.push({
+            name: item.name || parts[0] || q,
+            province: prov,
+            displayName: item.display_name || q,
+            lat,
+            lon
+          });
+        });
+        return valid;
+      } catch (e) {
+        return [];
+      }
+    }
+
+    function onSearchInput(val) {
+      const q = val.trim();
+      const box = document.getElementById('sug');
+      clearTimeout(searchTimer);
+      if (!q) {
+        if (box) box.innerHTML = '';
+        lastResults = [];
+        return;
+      }
+      const locals = localMatches(q);
+      renderSuggestions(locals, true);
+
+      searchTimer = setTimeout(async () => {
+        const remote = await fetchNominatim(q);
+        const merged = [...locals];
+        remote.forEach(r => {
+          const dup = merged.some(
+            m => Math.abs(m.lat - r.lat) < 0.002 && Math.abs(m.lon - r.lon) < 0.002
+          );
+          if (!dup) merged.push(r);
+        });
+        const curVal = (document.getElementById('sq')?.value || '').trim();
+        if (curVal === q) {
+          renderSuggestions(merged.slice(0, 7), false);
+        }
+      }, 350);
+    }
+
+    async function runSearchNow() {
+      const q = (document.getElementById('sq')?.value || '').trim();
+      if (!q) return;
+      const locals = localMatches(q);
+      if (locals.length) {
+        selectLocation(locals[0], 15);
+        return;
+      }
+      renderSuggestions([], true);
+      const remote = await fetchNominatim(q);
+      if (remote.length) {
+        selectLocation(remote[0], 15);
+      } else {
+        renderSuggestions([], false);
+        toast('Lokasi hanya tersedia di Sumatera Utara, Aceh, Sumatera Barat, dan Riau');
+      }
+    }
+
+    function initLeafletMap() {
+      const el = document.getElementById('map-canvas');
+      if (!el || typeof L === 'undefined') {
+        renderOfflineSvg();
+        return;
+      }
+
+      map = L.map('map-canvas', {
+        zoomControl: true,
+        minZoom: 6,
+        maxBounds: [
+          [REGION_BOUNDS.minLat - 0.3, REGION_BOUNDS.minLon - 0.3],
+          [REGION_BOUNDS.maxLat + 0.3, REGION_BOUNDS.maxLon + 0.3]
+        ],
+        maxBoundsViscosity: 0.85
+      }).setView([currentLoc.lat, currentLoc.lon], 15);
+      if (map.attributionControl) map.attributionControl.setPrefix('Leaflet');
+
+      streetTiles = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        maxZoom: 19,
+        attribution: '&copy; OpenStreetMap contributors'
+      }).addTo(map);
+      satTiles = L.tileLayer(
+        'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+        { maxZoom: 18, attribution: '&copy; Esri' }
+      );
+      overlayGroup = L.layerGroup().addTo(map);
+      drawLeafletOverlays();
+
+      map.on('mousemove', e => {
+        const crd = document.getElementById('crd');
+        if (crd) crd.textContent = `${e.latlng.lat.toFixed(5)}, ${e.latlng.lng.toFixed(5)}`;
+      });
+      map.on('mouseout', () => {
+        const crd = document.getElementById('crd');
+        if (crd) crd.textContent = '—';
+      });
+      map.on('zoomend', () => {
+        const zm = document.getElementById('zm');
+        if (zm) zm.textContent = map.getZoom();
+      });
+      map.on('click', e => {
+        reverseAndSelect(e.latlng.lat, e.latlng.lng);
+      });
+
+      if (typeof ResizeObserver !== 'undefined') {
+        new ResizeObserver(() => map && map.invalidateSize()).observe(el);
+      }
+    }
+
+    function renderOfflineSvg() {
+      const el = document.getElementById('map-canvas');
+      if (!el || !currentLoc) return;
+      const W = 700, H = 360;
+      const scale = 18000 * offlineZoom;
+      const cx = W / 2, cy = H / 2;
+      const comps = LAY.comp ? generateCompetitors(currentLoc) : [];
+      const compSvg = comps
+        .map(c => {
+          const x = cx + (c.lon - currentLoc.lon) * scale;
+          const y = cy - (c.lat - currentLoc.lat) * scale;
+          return `<circle cx="${x}" cy="${y}" r="5" fill="#e67e22" stroke="#fff" stroke-width="2"><title>${escHtml(c.label)}</title></circle>`;
+        })
+        .join('');
+
+      el.innerHTML = `
+        <svg class="offline-svg" viewBox="0 0 ${W} ${H}" style="background:#eef2f7">
+          <defs>
+            <pattern id="grid" width="35" height="35" patternUnits="userSpaceOnUse">
+              <path d="M 35 0 L 0 0 0 35" fill="none" stroke="#dbe4f0" stroke-width="1"/>
+            </pattern>
+            <radialGradient id="hg">
+              <stop offset="0" stop-color="#2468e8" stop-opacity=".4"/>
+              <stop offset="1" stop-color="#2468e8" stop-opacity="0"/>
+            </radialGradient>
+          </defs>
+          <rect width="${W}" height="${H}" fill="url(#grid)"/>
+          <line x1="0" y1="${cy}" x2="${W}" y2="${cy}" stroke="#fff" stroke-width="7"/>
+          <line x1="${cx}" y1="0" x2="${cx}" y2="${H}" stroke="#fff" stroke-width="7"/>
+          ${LAY.heat ? `<circle cx="${cx}" cy="${cy}" r="${95 * offlineZoom}" fill="url(#hg)"/>` : ''}
+          ${LAY.buf ? `<circle cx="${cx}" cy="${cy}" r="${65 * offlineZoom}" class="buf"/>` : ''}
+          ${compSvg}
+          <g class="mk on">
+            <circle cx="${cx}" cy="${cy}" r="9"/>
+            <text x="${cx + 14}" y="${cy + 4}">${escHtml(currentLoc.name)}</text>
+          </g>
+        </svg>
+      `;
+    }
+
+    function renderPage() {
+      const saved = getSelectedLocation();
+      const savedValid =
+        saved &&
+        isInRegionBounds(saved.lat, saved.lon) &&
+        Boolean(saved.province ? ALLOWED_PROVINCES.includes(saved.province) : detectAllowedProvince(saved.displayName || saved.name));
+
+      currentLoc = buildLocationData(savedValid ? saved : PRESETS[0]);
+      if (!savedValid) {
+        state.selectedLocation = currentLoc;
+        saveState(state);
+      }
+
+      document.getElementById('main').innerHTML = `
+        <div class="row" style="justify-content:space-between;margin:0;align-items:flex-start">
+          <div>
+            <h1 class="pg">Analisis Lokasi</h1>
+            <div class="muted">Cakupan wilayah saat ini: <b>Sumatera Utara, Aceh, Sumatera Barat, dan Riau</b>.</div>
+          </div>
+          <span class="tag live">● Live • <span id="clk">${new Date().toLocaleTimeString('id-ID')}</span></span>
+        </div>
+
+        <div class="row" style="align-items:flex-start;margin-top:14px">
+          <div class="sbox" style="max-width:100%">
+            <div class="srow">
+              <input id="sq" placeholder="Cari lokasi di Sumut, Aceh, Sumbar, atau Riau (mis. Medan, Banda Aceh, Padang, Pekanbaru)..." value="${escHtml(currentLoc.name)}" oninput="onSearchInput(this.value)" onkeydown="if(event.key==='Enter'){event.preventDefault();runSearchNow()}">
+              <button type="button" class="btn" onclick="runSearchNow()">Cari</button>
+            </div>
+            <div id="sug" class="sug"></div>
+            <div id="prov-tabs" class="qchips"></div>
+            <div id="qchips" class="qchips"></div>
+          </div>
+        </div>
+
+        <div class="g2c" style="margin-top:18px">
+          <div>
+            <div class="gis">
+              <div class="gis-bar">
+                <div class="gis-layers">
+                  <b>Lapisan:</b>
+                  <label><input type="checkbox" ${LAY.buf ? 'checked' : ''} onchange="toggleLayer('buf',this.checked)"> Radius 1 km</label>
+                  <label><input type="checkbox" ${LAY.heat ? 'checked' : ''} onchange="toggleLayer('heat',this.checked)"> Zona Potensi</label>
+                  <label><input type="checkbox" ${LAY.comp ? 'checked' : ''} onchange="toggleLayer('comp',this.checked)"> Kompetitor</label>
+                  <label><input type="checkbox" ${LAY.sat ? 'checked' : ''} onchange="toggleLayer('sat',this.checked)"> Satelit</label>
+                </div>
+                <div class="gis-actions">
+                  <button type="button" class="btn g s" onclick="focusCurrent()">Fokus</button>
+                  <button type="button" class="btn g s" onclick="useMyLocation()">📍 Lokasi Saya</button>
+                </div>
+              </div>
+              <div id="map-canvas" class="gis-map"></div>
+              <div class="gis-ft">
+                <span>Koordinat kursor: <b id="crd">—</b></span>
+                <span>Klik peta di Sumut, Aceh, Sumbar, atau Riau • WGS84 • Zoom <b id="zm">15</b>×</span>
+              </div>
+            </div>
+            <div id="loc-stats" class="g3" style="margin-top:14px"></div>
+          </div>
+          <div id="loc-detail" class="card"></div>
+        </div>
+      `;
+
+      updateDetailsUI();
+      updateQuickChips();
+      initLeafletMap();
+    }
+
+    setInterval(() => {
+      const e = document.getElementById('clk');
+      if (e) e.textContent = new Date().toLocaleTimeString('id-ID');
+    }, 1000);
+
+    document.addEventListener('click', e => {
+      const sbox = document.querySelector('.sbox');
+      const sug = document.getElementById('sug');
+      if (sbox && sug && !sbox.contains(e.target)) {
+        sug.innerHTML = '';
+      }
+    });
+
+    if (initLayout('lokasi', { allowedRoles: ['pemilik', 'calon'], featureName: 'Analisis Lokasi' })) {
+      renderPage();
+    }
+  </script>
+</body>
+
+</html>

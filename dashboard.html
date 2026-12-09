@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Dashboard - UsahaCerdas</title>
+  <link rel="icon" type="image/svg+xml" href="assets/logo.svg">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <aside>
+    <a class="brand" href="index.html">
+      <img class="logo" src="assets/logo.svg" alt="Logo UsahaCerdas">
+      <div><b>UsahaCerdas</b><small>Platform Pendamping Usaha</small></div>
+    </a>
+    <nav id="nav"></nav>
+  </aside>
+
+  <div class="wrap">
+    <header>
+      <input id="global-search" placeholder="Cari menu, produk, atau jasa...">
+      <div class="hr">
+        <a href="keranjang.html">🛒 Keranjang (<span id="cc">0</span>)</a>
+        <span>Profil</span>
+      </div>
+    </header>
+    <main id="main"></main>
+  </div>
+
+  <div id="t" class="toast"></div>
+
+  <script src="supabase/config.js"></script>
+  <script src="supabase/client.js"></script>
+  <script src="app.js"></script>
+  <script>
+    function buildMonthlyTrend() {
+      const months = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+      const now = new Date();
+      const buckets = [];
+      for (let i = 5; i >= 0; i--) {
+        const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+        buckets.push({ key: d.getFullYear() + '-' + d.getMonth(), label: months[d.getMonth()], val: 0 });
+      }
+      state.history.forEach(tx => {
+        const d = new Date(tx.date);
+        const key = d.getFullYear() + '-' + d.getMonth();
+        const b = buckets.find(x => x.key === key);
+        if (b) b.val += tx.total;
+      });
+      return buckets.map(b => [b.label, b.val]);
+    }
+
+    function renderNoBusiness(user) {
+      const loc = getSelectedLocation();
+      const topRec =
+        state.lastRecommendation && state.lastRecommendation.locationName === loc.name
+          ? `${state.lastRecommendation.name} (${state.lastRecommendation.score}/100)`
+          : 'Lihat di menu Rekomendasi';
+      document.getElementById('main').innerHTML = `
+        <h1 class="pg">Dashboard Persiapan Usaha</h1>
+        <div class="muted">Halo ${escHtml(user.nama)}, rencanakan dan matangkan ide usahamu terlebih dahulu sebelum mulai beroperasi.</div>
+
+        <div class="g3" style="margin-top:18px">
+          ${stat('Status akun', 'Calon Pengusaha')}
+          ${stat('Lokasi pilihan', escHtml(loc.name) + ' (' + loc.score + '/100)')}
+          ${stat('Rekomendasi teratas', escHtml(topRec))}
+        </div>
+
+        <div class="g2c" style="margin-top:18px">
+          <div class="card">
+            <b>Langkah Memulai Usaha</b>
+            <div class="muted" style="margin-top:4px">Gunakan fitur perencanaan berikut untuk membantu menentukan usaha terbaikmu:</div>
+            <div class="g3" style="margin-top:16px">
+              <a class="card feat" href="analisis-lokasi.html"><i>⌖</i>Analisis Lokasi</a>
+              <a class="card feat" href="rekomendasi.html"><i>✦</i>Rekomendasi</a>
+              <a class="card feat" href="konsultasi.html"><i>♡</i>Konsultasi</a>
+            </div>
+          </div>
+          <div class="card">
+            <span class="tag w">Belum Memiliki Usaha</span>
+            <h3 style="margin:12px 0 6px;font-size:17px;color:var(--navy)">Sudah siap membuka usaha?</h3>
+            <div class="muted">Daftarkan usahamu untuk membuka fitur lengkap seperti <b>Kasir (POS)</b>, <b>Manajemen Stok</b>, <b>Laporan Pendapatan</b>, dan <b>Etalase Digital</b>.</div>
+            <button class="btn" style="width:100%;margin-top:16px" onclick="openBusinessModal()">Daftarkan Usaha Saya</button>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderWithBusiness(user) {
+      const lowStock = state.stok.filter(x => x.s <= x.m);
+      const trend = buildMonthlyTrend();
+      const maxTrend = Math.max(...trend.map(x => x[1]), 0);
+      const incomingOrders = getMerchantOrders(user).filter(o => o.status === 'Menunggu' || o.status === 'Diproses');
+
+      const activities = [];
+      incomingOrders.slice(-3).reverse().forEach(o => {
+        activities.push(`Pesanan delivery ${o.no} (${o.status}) • ${rp(o.subtotal || o.total)}`);
+      });
+      state.history.slice(-4).reverse().forEach(tx => {
+        activities.push(`Transaksi ${tx.pay} • ${rp(tx.total)} (${tx.items.length} menu)`);
+      });
+      lowStock.slice(0, 3).forEach(x => {
+        activities.push(x.s === 0 ? `Stok ${x.n} habis` : `Stok ${x.n} menipis (${x.s} unit)`);
+      });
+
+      document.getElementById('main').innerHTML = `
+        <h1 class="pg">Dashboard Beranda</h1>
+        <div class="muted">Ringkasan aktivitas dan performa usaha <b>${escHtml(user.usaha)}</b>${user.jenisUsaha ? ' (' + escHtml(user.jenisUsaha) + ')' : ''}.</div>
+        ${incomingOrders.length ? `
+          <div class="card row" style="justify-content:space-between;margin-top:16px;background:var(--soft);border-color:#cfe0ff">
+            <div>
+              <b style="color:var(--navy)">Ada ${incomingOrders.length} pesanan delivery perlu diproses!</b>
+              <div class="muted" style="font-size:12px">Proses pesanan segera agar status di akun pelanggan ikut diperbarui.</div>
+            </div>
+            <a class="btn s" href="pesanan-masuk.html">Proses Pesanan →</a>
+          </div>
+        ` : ''}
+        <div class="g4" style="margin-top:18px">
+          ${stat('Omzet bulan ini', rp(state.omzet))}
+          ${stat('Total transaksi', state.trx)}
+          ${stat('Menu / produk aktif', state.menu.length)}
+          ${stat('Stok perlu restok', lowStock.length)}
+        </div>
+        <div class="g2c" style="margin-top:18px;grid-template-columns:1fr 320px">
+          <div class="card">
+            <div class="row" style="justify-content:space-between;margin:0 0 8px">
+              <b>Tren Pendapatan</b>
+              <a class="btn g s" href="laporan.html">Lihat Laporan →</a>
+            </div>
+            ${state.history.length
+              ? chart(trend, maxTrend, rp)
+              : `<div class="empty" style="padding:36px 12px">
+                   <div class="muted">Belum ada data transaksi tercatat.</div>
+                   <div class="row" style="justify-content:center;margin-top:12px">
+                     <a class="btn s" href="kasir.html">Mulai Transaksi di Kasir (POS)</a>
+                   </div>
+                 </div>`}
+          </div>
+          <div class="card">
+            <b>Aktivitas Terbaru</b>
+            ${activities.length
+              ? activities.map(a => `<div class="item"><span>${escHtml(a)}</span></div>`).join('')
+              : `<p class="muted" style="margin-top:12px">Belum ada aktivitas usaha. Mulai dengan menambahkan menu usahamu di halaman <a href="kasir.html" style="color:var(--blue);font-weight:600">Kasir (POS)</a>.</p>`}
+          </div>
+        </div>
+      `;
+    }
+
+    function render() {
+      const user = getCurrentUser();
+      if (userHasBusiness(user)) {
+        renderWithBusiness(user);
+      } else {
+        renderNoBusiness(user);
+      }
+    }
+
+    if (initLayout('dash', { allowedRoles: ['pemilik', 'calon'], featureName: 'Dashboard Usaha', guestRedirect: 'T-awal.html' })) {
+      render();
+      window.addEventListener('storage', e => {
+        if (e.key === ORDERS_KEY) render();
+      });
+    }
+  </script>
+</body>
+</html>

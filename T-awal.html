@@ -1,0 +1,289 @@
+<!doctype html>
+<html lang="id">
+
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Dashboard Umum - UsahaCerdas</title>
+  <link rel="icon" type="image/svg+xml" href="assets/logo.svg">
+  <link rel="stylesheet" href="style.css?v=20261209">
+</head>
+
+<body>
+  <aside>
+    <a class="brand" href="T-awal.html">
+      <img class="logo" src="assets/logo.svg" alt="Logo UsahaCerdas">
+      <div><b>UsahaCerdas</b><small>Platform Pendamping Usaha</small></div>
+    </a>
+    <nav id="nav"></nav>
+  </aside>
+
+  <div class="wrap themed theme-umum">
+    <header>
+      <input id="guest-search" placeholder="Masuk untuk mencari lokasi, produk, atau konsultan..."
+        onkeydown="if(event.key==='Enter')openLockModal('Pencarian Lengkap','Masuk atau daftar akun untuk mencari lokasi di peta, produk UMKM, dan jadwal konsultan secara penuh.')">
+      <div class="hr">
+        <span class="tag w">Mode Tamu</span>
+        <a class="btn g s" href="login.html">Masuk</a>
+        <a class="btn s" href="registrasi.html">Daftar Gratis</a>
+      </div>
+    </header>
+    <main id="main"></main>
+  </div>
+
+  <div id="t" class="toast"></div>
+
+  <script src="supabase/config.js"></script>
+  <script src="supabase/client.js"></script>
+  <script src="app.js?v=20261209"></script>
+  <script>
+    const SAMPLE_CITIES = [
+      { city: 'Medan (Jl. Gatot Subroto)', prov: 'Sumatera Utara', score: 87, note: 'Akses jalan utama ramai & cocok untuk kuliner/kopi.' },
+      { city: 'Banda Aceh (Peunayong)', prov: 'Aceh', score: 86, note: 'Kawasan komersial aktif dengan potensi pelanggan harian.' },
+      { city: 'Padang (Jl. Khatib Sulaiman)', prov: 'Sumatera Barat', score: 88, note: 'Dekat perkantoran & pusat aktivitas masyarakat.' },
+      { city: 'Pekanbaru (Jl. Sudirman)', prov: 'Riau', score: 89, note: 'Koridor bisnis utama dengan daya beli stabil.' }
+    ];
+
+    const LOCKED_NAV = [
+      ['Analisis Lokasi', 'Peta interaktif 4 provinsi, klik koordinat, radius 1 km, dan deteksi GPS tersedia setelah kamu masuk.'],
+      ['Rekomendasi Real-Time', 'Pemindaian pesaing nyata di sekitar lokasi & peringkat peluang usaha tersedia setelah kamu masuk.'],
+      ['Kasir / POS', 'Pencatatan transaksi tunai/QRIS, kelola menu sendiri, dan sinkronisasi stok khusus akun Pemilik Usaha.'],
+      ['Manajemen Stok', 'Pemantauan stok barang/bahan baku (termasuk layanan per kilo) khusus akun Pemilik Usaha.'],
+      ['Laporan Pendapatan', 'Grafik omzet harian/mingguan/bulanan dan menu terlaris khusus akun Pemilik Usaha.'],
+      ['Etalase & Delivery', 'Pemesanan menu UMKM, pemilihan kurir delivery (maks. 15 km), dan pelacakan status memerlukan akun.'],
+      ['Konsultasi', 'Penjadwalan sesi konsultasi online via Zoom bersama konsultan terdaftar memerlukan akun.']
+    ];
+
+    let activeTab = 'ringkasan';
+    let lockModalData = null;
+
+    function openLockModal(title, desc) {
+      lockModalData = { title, desc };
+      render();
+    }
+
+    function closeLockModal() {
+      lockModalData = null;
+      render();
+    }
+
+    function renderSidebar() {
+      const nav = document.getElementById('nav');
+      if (!nav) return;
+      nav.innerHTML = `
+        <a class="on" href="T-awal.html">Dashboard Umum</a>
+        ${LOCKED_NAV.map(
+        ([label, desc]) =>
+          `<a class="locked" href="#" onclick="event.preventDefault();openLockModal('${label.replace(/'/g, "\\'")}','${desc.replace(/'/g, "\\'")}')"><span>${escHtml(label)}</span><span>🔒</span></a>`
+      ).join('')}
+      `;
+    }
+
+    function renderTabContent(stores) {
+      if (activeTab === 'lokasi') {
+        return `
+          <div class="card">
+            <div class="row" style="justify-content:space-between;margin:0 0 12px">
+              <div>
+                <b>Pratinjau Wilayah Analisis Lokasi (Terbatas)</b>
+                <div class="muted" style="font-size:12px">Saat ini mencakup <b>Sumatera Utara, Aceh, Sumatera Barat, dan Riau</b>.</div>
+              </div>
+              <span class="tag w">🔒 Peta Interaktif Terkunci</span>
+            </div>
+            <div class="g2">
+              ${SAMPLE_CITIES.map(c => `
+                <div class="card" style="padding:14px">
+                  <div class="row" style="justify-content:space-between;margin:0">
+                    <b>${escHtml(c.city)}</b>
+                    <span class="tag">${escHtml(c.prov)}</span>
+                  </div>
+                  <div class="muted" style="font-size:12px;margin-top:6px">${escHtml(c.note)}</div>
+                  <div class="row" style="justify-content:space-between;margin-top:10px">
+                    <span class="muted">Skor potensi</span>
+                    <b>${c.score}/100</b>
+                  </div>
+                  <div class="bar" style="margin-top:6px"><i style="width:${c.score}%"></i></div>
+                </div>
+              `).join('')}
+            </div>
+            <div class="alert info" style="margin-top:16px">
+              Ingin membuka peta interaktif penuh, mencari alamat bebas, dan melihat daftar pesaing real-time?
+              <a href="registrasi.html" style="color:var(--blue);font-weight:700;text-decoration:underline;margin-left:4px">Daftar akun gratis →</a>
+            </div>
+          </div>
+        `;
+      }
+
+      if (activeTab === 'etalase') {
+        const previewStores = stores.filter(s => s.items.length > 0);
+        return `
+          <div class="card">
+            <div class="row" style="justify-content:space-between;margin:0 0 12px">
+              <div>
+                <b>Pratinjau Etalase UMKM (Hanya Lihat)</b>
+                <div class="muted" style="font-size:12px">Kamu dapat melihat sebagian toko &amp; menu UMKM. Pemesanan dan delivery memerlukan akun.</div>
+              </div>
+              <span class="tag w">🔒 Pesan Terkunci</span>
+            </div>
+            ${previewStores.length
+            ? previewStores.slice(0, 3).map(s => `
+                  <div class="store-sec" style="margin-bottom:14px">
+                    <div class="store-head">
+                      <div class="store-id">
+                        <div class="store-av">${escHtml((s.toko || 'T').charAt(0).toUpperCase())}</div>
+                        <div>
+                          <b>${escHtml(s.toko)}</b>
+                          <div class="muted" style="font-size:12px">${escHtml(s.jenis)} • 📍 ${escHtml(s.location.name)} • ${s.items.length} menu</div>
+                        </div>
+                      </div>
+                      <button class="btn g s" onclick="openLockModal('Pesan di ${s.toko.replace(/'/g, "\\'")}','Masuk atau daftar sebagai Pengguna / Pemesan untuk memesan menu dari toko ini dan cek jangkauan delivery.')">🔒 Masuk untuk Pesan</button>
+                    </div>
+                    <div class="g3">
+                      ${s.items.slice(0, 3).map(m => {
+              const unitLbl = m.u && m.u !== 'unit' ? ' / ' + m.u : '';
+              const imgSrc = getMenuImage(m);
+              return `
+                          <div class="card" style="padding:14px">
+                            ${imgSrc ? `<img class="menu-thumb" src="${escHtml(imgSrc)}" alt="${escHtml(m.n)}">` : ''}
+                            <span class="tag">${escHtml(m.c)}</span>
+                            <b style="display:block;margin-top:8px">${escHtml(m.n)}</b>
+                            <div class="row" style="justify-content:space-between;margin-top:10px">
+                              <span class="price">${rp(m.p)}${escHtml(unitLbl)}</span>
+                              <button class="btn g s" onclick="openLockModal('Tambah ke Keranjang','Silakan masuk atau daftar akun terlebih dahulu untuk menambahkan produk ke keranjang dan memesan.')">🔒 Pesan</button>
+                            </div>
+                          </div>
+                        `;
+            }).join('')}
+                    </div>
+                  </div>
+                `).join('')
+            : `<div class="empty">
+                   <h3>Belum Ada Toko UMKM yang Ditampilkan</h3>
+                   <p class="muted">Daftar sebagai <b>Pemilik Usaha</b> untuk menampilkan produk usahamu di Etalase Digital, atau daftar sebagai <b>Pemesan</b> untuk mulai berbelanja.</p>
+                   <div class="row" style="justify-content:center;margin-top:12px">
+                     <a class="btn" href="registrasi.html">Daftar Sekarang</a>
+                   </div>
+                 </div>`}
+          </div>
+        `;
+      }
+
+      if (activeTab === 'panduan') {
+        return `
+          <div class="g2">
+            <div class="card">
+              <span class="tag">01 • Calon Pengusaha</span>
+              <h3 style="margin:10px 0 6px;font-size:16px">Riset Lokasi &amp; Peluang Sebelum Buka Usaha</h3>
+              <p class="muted">Analisis lokasi di Sumatera Utara, Aceh, Sumatera Barat, dan Riau, lihat pesaing real-time, lalu konsultasikan rencana modalmu bersama pendamping UMKM.</p>
+            </div>
+            <div class="card">
+              <span class="tag">02 • Pemilik Usaha</span>
+              <h3 style="margin:10px 0 6px;font-size:16px">Kelola Kasir, Stok, Laporan, &amp; Pesanan Delivery</h3>
+              <p class="muted">Catat penjualan langsung di Kasir (POS), pantau stok (satuan unit, kg, liter, pcs), terima pesanan delivery pelanggan, dan tinjau grafik pendapatan otomatis.</p>
+            </div>
+            <div class="card">
+              <span class="tag">03 • Pengguna / Pemesan</span>
+              <h3 style="margin:10px 0 6px;font-size:16px">Pesan Menu UMKM Terdekat dengan Delivery</h3>
+              <p class="muted">Jelajahi menu UMKM berdasarkan toko, cek jarak otomatis (maksimal 15 km untuk delivery), lacak pengiriman, atau pesan sesi konsultasi via Zoom.</p>
+            </div>
+            <div class="card">
+              <span class="tag">04 • Konsultan Bisnis</span>
+              <h3 style="margin:10px 0 6px;font-size:16px">Dampingi UMKM &amp; Kelola Jadwal Sesi Online</h3>
+              <p class="muted">Buat paket konsultasi sendiri, terima permintaan jadwal dari pelaku UMKM, bagikan link Zoom/Meet, dan catat rekomendasi evaluasi klien.</p>
+            </div>
+          </div>
+        `;
+      }
+
+      // Default tab: Ringkasan & Peran Akun
+      return `
+        <div class="g2">
+          <div class="card">
+            <span class="tag">Pemilik Usaha</span>
+            <h3 style="margin:10px 0 6px;font-size:17px">Kelola Bisnis Lengkap</h3>
+            <div class="muted">Akses penuh Dashboard Laporan, Analisis Lokasi, Rekomendasi, Kasir (POS), Pesanan Masuk, Manajemen Stok, Laporan, Etalase Digital, &amp; Konsultasi.</div>
+            <div class="row"><a class="btn s" href="registrasi.html">Daftar Pemilik Usaha →</a></div>
+          </div>
+          <div class="card">
+            <span class="tag w">Calon Pengusaha</span>
+            <h3 style="margin:10px 0 6px;font-size:17px">Rencanakan Usaha Pertamamu</h3>
+            <div class="muted">Akses Dashboard Persiapan (tanpa laporan), Analisis Lokasi 4 provinsi, Rekomendasi Real-Time sesuai pesaing, &amp; Paket Konsultasi.</div>
+            <div class="row"><a class="btn g s" href="registrasi.html">Daftar Calon Pengusaha →</a></div>
+          </div>
+          <div class="card">
+            <span class="tag live">Pengguna / Pemesan</span>
+            <h3 style="margin:10px 0 6px;font-size:17px">Pesan Menu UMKM &amp; Delivery</h3>
+            <div class="muted">Akses Etalase UMKM per toko, Delivery (radius 15 km), Status Pesanan real-time, Keranjang, &amp; Konsultasi via Zoom.</div>
+            <div class="row"><a class="btn g s" href="registrasi.html">Daftar Pengguna / Pemesan →</a></div>
+          </div>
+          <div class="card">
+            <span class="tag">Konsultan Bisnis</span>
+            <h3 style="margin:10px 0 6px;font-size:17px">Dampingi Pelaku UMKM</h3>
+            <div class="muted">Akses Dashboard Konsultan, Permintaan Konsultasi, Kelola Layanan &amp; Jadwal, serta Daftar Klien &amp; Catatan Evaluasi.</div>
+            <div class="row"><a class="btn g s" href="registrasi.html">Daftar Konsultan →</a></div>
+          </div>
+        </div>
+      `;
+    }
+
+    function render() {
+      const stores = getMerchantStores();
+      const activeStoresCount = stores.filter(s => s.items.length > 0).length;
+      const consultantsCount = getUsers().filter(u => resolveAccountRole(u) === 'konsultan').length;
+
+      document.getElementById('main').innerHTML = `
+        <div class="hero">
+          <span class="tag w" style="margin-bottom:10px">Mode Tamu • Akses Terbatas</span>
+          <h1>Selamat Datang di UsahaCerdas</h1>
+          <div class="muted">Platform pendamping UMKM terpadu untuk riset lokasi, rekomendasi usaha real-time, kasir, stok, delivery UMKM, hingga konsultasi bisnis. Daftar atau masuk untuk membuka semua fitur.</div>
+          <div class="row">
+            <a class="btn" href="registrasi.html">Daftar Akun Gratis</a>
+            <a class="btn g" href="login.html">Masuk ke Akun</a>
+          </div>
+        </div>
+
+        <div class="g4">
+          ${stat('Wilayah cakupan', '4 Provinsi')}
+          ${stat('Toko UMKM aktif', activeStoresCount + ' toko')}
+          ${stat('Konsultan terdaftar', consultantsCount + ' konsultan')}
+          ${stat('Status akses kamu', 'Tamu (Terbatas)')}
+        </div>
+
+        <div class="tabs">
+          ${[
+          ['ringkasan', 'Ringkasan & Jenis Akun'],
+          ['lokasi', 'Pratinjau Analisis Lokasi'],
+          ['etalase', 'Pratinjau Etalase UMKM'],
+          ['panduan', 'Panduan Singkat']
+        ].map(([k, l]) => `<button class="${activeTab === k ? 'on' : ''}" onclick="activeTab='${k}';render()">${l}</button>`).join('')}
+        </div>
+
+        ${renderTabContent(stores)}
+
+        ${lockModalData ? `
+          <div class="modal" onclick="if(event.target===this)closeLockModal()">
+            <div class="card mbox">
+              <div class="row" style="justify-content:space-between;margin:0">
+                <span class="tag w">🔒 Akses Terbatas</span>
+                <button class="btn g s" onclick="closeLockModal()">✕ Tutup</button>
+              </div>
+              <h3 style="margin:12px 0 6px;font-size:18px;color:var(--navy)">${escHtml(lockModalData.title)}</h3>
+              <p class="muted" style="margin:0 0 18px">${escHtml(lockModalData.desc)}</p>
+              <div class="row" style="justify-content:flex-end">
+                <a class="btn g" href="login.html">Masuk</a>
+                <a class="btn" href="registrasi.html">Daftar Akun Gratis</a>
+              </div>
+            </div>
+          </div>
+        ` : ''}
+      `;
+    }
+
+    if (!redirectIfLoggedIn()) {
+      renderSidebar();
+      render();
+    }
+  </script>
+</body>
+
+</html>

@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Daftar Klien Konsultan - UsahaCerdas</title>
+  <link rel="icon" type="image/svg+xml" href="assets/logo.svg">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <aside>
+    <a class="brand" href="index.html">
+      <img class="logo" src="assets/logo.svg" alt="Logo UsahaCerdas">
+      <div><b>UsahaCerdas</b><small>Platform Pendamping Usaha</small></div>
+    </a>
+    <nav id="nav"></nav>
+  </aside>
+
+  <div class="wrap">
+    <header>
+      <input id="global-search" placeholder="Cari permintaan sesi atau klien...">
+      <div class="hr">
+        <a href="permintaan-konsultasi.html">📅 Permintaan Sesi</a>
+        <span>Profil</span>
+      </div>
+    </header>
+    <main id="main"></main>
+  </div>
+
+  <div id="t" class="toast"></div>
+
+  <script src="app.js"></script>
+  <script>
+    let selectedClientEmail = null;
+
+    function openClientDetail(email) {
+      selectedClientEmail = email;
+      render();
+    }
+
+    function closeClientDetail() {
+      selectedClientEmail = null;
+      render();
+    }
+
+    function render() {
+      const bookings = getConsultantBookings();
+      const map = {};
+      bookings.forEach(b => {
+        const key = (b.clientEmail || b.clientName || 'unknown').toLowerCase();
+        if (!map[key]) {
+          map[key] = {
+            email: b.clientEmail || '',
+            name: b.clientName || 'Klien',
+            usaha: b.clientUsaha || 'Calon Pengusaha / Pemesan',
+            sessions: []
+          };
+        }
+        map[key].sessions.push(b);
+      });
+      const clients = Object.values(map);
+      const activeClient = selectedClientEmail ? clients.find(c => c.email === selectedClientEmail) : null;
+
+      document.getElementById('main').innerHTML = `
+        <h1 class="pg">Daftar Klien &amp; Catatan</h1>
+        <div class="muted">Rekam jejak klien UMKM yang pernah atau sedang berkonsultasi bersamamu.</div>
+
+        <div class="g3" style="margin-top:18px">
+          ${stat('Total klien unik', clients.length)}
+          ${stat('Total sesi tercatat', bookings.length)}
+          ${stat('Sesi selesai', bookings.filter(b => b.status === 'Selesai').length)}
+        </div>
+
+        <div class="card" style="margin-top:18px">
+          ${clients.length
+            ? `<table>
+                <tr>
+                  <th>Nama Klien</th>
+                  <th>Usaha / Status</th>
+                  <th>Jumlah Sesi</th>
+                  <th>Status Terakhir</th>
+                  <th>Aksi</th>
+                </tr>
+                ${clients.map(c => {
+                  const last = c.sessions[c.sessions.length - 1];
+                  return `
+                    <tr>
+                      <td><b>${escHtml(c.name)}</b><div class="muted">${escHtml(c.email)}</div></td>
+                      <td>${escHtml(c.usaha)}</td>
+                      <td>${c.sessions.length} sesi</td>
+                      <td><span class="tag ${last.status === 'Selesai' ? 'live' : last.status === 'Ditolak' ? 'r' : 'w'}">${escHtml(last.status)}</span></td>
+                      <td><button class="btn g s" onclick="openClientDetail('${escHtml(c.email)}')">Lihat Riwayat →</button></td>
+                    </tr>
+                  `;
+                }).join('')}
+              </table>`
+            : `<div class="empty">
+                 <h3>Belum Ada Data Klien</h3>
+                 <p class="muted">Daftar klien akan otomatis terisi setelah ada pengguna yang memesan sesi konsultasi bersamamu.</p>
+                 <a class="btn" style="margin-top:10px" href="layanan-konsultan.html">Cek Layanan Saya</a>
+               </div>`}
+        </div>
+
+        ${activeClient ? `
+          <div class="modal" onclick="if(event.target===this)closeClientDetail()">
+            <div class="card mbox">
+              <div class="row" style="justify-content:space-between;margin:0">
+                <div>
+                  <b style="font-size:18px">${escHtml(activeClient.name)}</b>
+                  <div class="muted" style="font-size:12px">${escHtml(activeClient.usaha)} • ${escHtml(activeClient.email)}</div>
+                </div>
+                <button class="btn g s" onclick="closeClientDetail()">✕ Tutup</button>
+              </div>
+              <h3 style="font-size:15px;margin-top:16px">Riwayat Sesi (${activeClient.sessions.length})</h3>
+              ${activeClient.sessions.slice().reverse().map(s => `
+                <div class="card" style="margin-bottom:10px;padding:12px">
+                  <div class="row" style="justify-content:space-between;margin:0">
+                    <b>${escHtml(s.serviceTitle)}</b>
+                    <span class="tag ${s.status === 'Selesai' ? 'live' : 'w'}">${escHtml(s.status)}</span>
+                  </div>
+                  <div class="muted" style="font-size:12px;margin-top:4px">${escHtml(s.schedule || '-')} • Topik: ${escHtml(s.topic || '-')}</div>
+                  ${s.notes ? `<div class="alert ok" style="margin-top:8px">${escHtml(s.notes)}</div>` : ''}
+                </div>
+              `).join('')}
+            </div>
+          </div>
+        ` : ''}
+      `;
+    }
+
+    if (initLayout('cli_k', { allowedRoles: ['konsultan'], featureName: 'Daftar Klien' })) {
+      render();
+      window.addEventListener('storage', e => {
+        if (e.key === CONSULTATIONS_KEY) render();
+      });
+    }
+  </script>
+</body>
+</html>

@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Dashboard Konsultan - UsahaCerdas</title>
+  <link rel="icon" type="image/svg+xml" href="assets/logo.svg">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <aside>
+    <a class="brand" href="index.html">
+      <img class="logo" src="assets/logo.svg" alt="Logo UsahaCerdas">
+      <div><b>UsahaCerdas</b><small>Platform Pendamping Usaha</small></div>
+    </a>
+    <nav id="nav"></nav>
+  </aside>
+
+  <div class="wrap">
+    <header>
+      <input id="global-search" placeholder="Cari permintaan sesi atau klien...">
+      <div class="hr">
+        <a href="permintaan-konsultasi.html">📅 Permintaan Sesi</a>
+        <span>Profil</span>
+      </div>
+    </header>
+    <main id="main"></main>
+  </div>
+
+  <div id="t" class="toast"></div>
+
+  <script src="app.js"></script>
+  <script>
+    function render() {
+      const user = getCurrentUser();
+      const bookings = [...getConsultantBookings(user)].reverse();
+      const menunggu = bookings.filter(b => b.status === 'Menunggu');
+      const terjadwal = bookings.filter(b => b.status === 'Terjadwal');
+      const selesai = bookings.filter(b => b.status === 'Selesai');
+      const pendapatan = bookings
+        .filter(b => b.status === 'Terjadwal' || b.status === 'Selesai')
+        .reduce((a, b) => a + (b.tarif || 0), 0);
+      const aktifLayanan = (state.services || []).filter(s => s.aktif !== false).length;
+
+      document.getElementById('main').innerHTML = `
+        <h1 class="pg">Dashboard Konsultan</h1>
+        <div class="muted">Selamat datang, <b>${escHtml(user.nama)}</b> • Spesialisasi: <b>${escHtml(user.bidang || 'Pendamping UMKM')}</b>.</div>
+
+        ${menunggu.length ? `
+          <div class="card row" style="justify-content:space-between;margin-top:16px;background:var(--soft);border-color:#cfe0ff">
+            <div>
+              <b style="color:var(--navy)">Ada ${menunggu.length} permintaan konsultasi baru menunggu konfirmasi!</b>
+              <div class="muted" style="font-size:12px">Segera terima dan jadwalkan sesi agar klien mendapatkan link pertemuan.</div>
+            </div>
+            <a class="btn s" href="permintaan-konsultasi.html">Tinjau Permintaan →</a>
+          </div>
+        ` : ''}
+
+        <div class="g4" style="margin-top:18px">
+          ${stat('Pendapatan konsultasi', rp(pendapatan))}
+          ${stat('Menunggu konfirmasi', menunggu.length)}
+          ${stat('Sesi terjadwal', terjadwal.length)}
+          ${stat('Sesi selesai', selesai.length)}
+        </div>
+
+        <div class="g2c" style="margin-top:18px;grid-template-columns:1fr 340px">
+          <div class="card">
+            <div class="row" style="justify-content:space-between;margin:0 0 12px">
+              <b>Jadwal Sesi Mendatang</b>
+              <a class="btn g s" href="permintaan-konsultasi.html">Kelola Semua →</a>
+            </div>
+            ${terjadwal.length
+              ? terjadwal.slice(0, 5).map(b => `
+                  <div class="item">
+                    <div>
+                      <b>${escHtml(b.serviceTitle)}</b>
+                      <div class="muted" style="font-size:12px">
+                        Klien: ${escHtml(b.clientName)}${b.clientUsaha ? ' (' + escHtml(b.clientUsaha) + ')' : ''} • ${escHtml(b.schedule || 'Jadwal fleksibel')}
+                      </div>
+                    </div>
+                    <span class="tag">${escHtml(b.durasi || 60)} mnt</span>
+                  </div>
+                `).join('')
+              : `<div class="empty" style="padding:26px 12px">
+                   <div class="muted">Belum ada sesi terjadwal saat ini.</div>
+                   <div class="row" style="justify-content:center;margin-top:10px">
+                     <a class="btn s" href="layanan-konsultan.html">Atur Layanan & Jadwal (${aktifLayanan} aktif)</a>
+                   </div>
+                 </div>`}
+          </div>
+
+          <div class="card">
+            <b>Akses Cepat Konsultan</b>
+            <div style="display:flex;flex-direction:column;gap:10px;margin-top:12px">
+              <a class="card feat" href="permintaan-konsultasi.html"><i>📅</i>Permintaan Konsultasi (${menunggu.length})</a>
+              <a class="card feat" href="layanan-konsultan.html"><i>✦</i>Layanan &amp; Jadwal (${aktifLayanan})</a>
+              <a class="card feat" href="klien-konsultan.html"><i>👥</i>Daftar Klien &amp; Catatan</a>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    if (initLayout('dash_k', { allowedRoles: ['konsultan'], featureName: 'Dashboard Konsultan' })) {
+      render();
+      window.addEventListener('storage', e => {
+        if (e.key === CONSULTATIONS_KEY) render();
+      });
+    }
+  </script>
+</body>
+</html>

@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Laporan Pendapatan - UsahaCerdas</title>
+  <link rel="icon" type="image/svg+xml" href="assets/logo.svg">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <aside>
+    <a class="brand" href="index.html">
+      <img class="logo" src="assets/logo.svg" alt="Logo UsahaCerdas">
+      <div><b>UsahaCerdas</b><small>Platform Pendamping Usaha</small></div>
+    </a>
+    <nav id="nav"></nav>
+  </aside>
+
+  <div class="wrap">
+    <header>
+      <input id="global-search" placeholder="Cari menu, produk, atau jasa...">
+      <div class="hr">
+        <a href="keranjang.html">🛒 Keranjang (<span id="cc">0</span>)</a>
+        <span>Profil</span>
+      </div>
+    </header>
+    <main id="main"></main>
+  </div>
+
+  <div id="t" class="toast"></div>
+
+  <script src="supabase/config.js"></script>
+  <script src="supabase/client.js"></script>
+  <script src="app.js"></script>
+  <script>
+    let lapT = 'Pendapatan';
+
+    function getTopProducts() {
+      const map = {};
+      state.history.forEach(tx => {
+        (tx.items || []).forEach(it => {
+          map[it.n] = (map[it.n] || 0) + it.q;
+        });
+      });
+      return Object.entries(map).sort((a, b) => b[1] - a[1]);
+    }
+
+    function getDailySeries() {
+      const days = ['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab'];
+      const now = new Date();
+      const buckets = [];
+      for (let i = 6; i >= 0; i--) {
+        const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i);
+        buckets.push({
+          key: d.getFullYear() + '-' + d.getMonth() + '-' + d.getDate(),
+          label: days[d.getDay()],
+          val: 0
+        });
+      }
+      state.history.forEach(tx => {
+        const d = new Date(tx.date);
+        const key = d.getFullYear() + '-' + d.getMonth() + '-' + d.getDate();
+        const b = buckets.find(x => x.key === key);
+        if (b) b.val += tx.total;
+      });
+      return buckets.map(b => [b.label, b.val]);
+    }
+
+    function getWeeklySeries() {
+      const now = Date.now();
+      const weekMs = 7 * 24 * 60 * 60 * 1000;
+      const totals = [0, 0, 0, 0];
+      state.history.forEach(tx => {
+        const diff = now - new Date(tx.date).getTime();
+        const idx = 3 - Math.floor(diff / weekMs);
+        if (idx >= 0 && idx < 4) totals[idx] += tx.total;
+      });
+      return totals.map((v, i) => ['Mgg ' + (i + 1), v]);
+    }
+
+    function getMonthlySeries() {
+      const months = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+      const now = new Date();
+      const buckets = [];
+      for (let i = 5; i >= 0; i--) {
+        const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+        buckets.push({
+          key: d.getFullYear() + '-' + d.getMonth(),
+          label: months[d.getMonth()],
+          val: 0
+        });
+      }
+      state.history.forEach(tx => {
+        const d = new Date(tx.date);
+        const key = d.getFullYear() + '-' + d.getMonth();
+        const b = buckets.find(x => x.key === key);
+        if (b) b.val += tx.total;
+      });
+      return buckets.map(b => [b.label, b.val]);
+    }
+
+    function render() {
+      const user = getCurrentUser();
+      const top = getTopProducts();
+      const topName = top.length ? top[0][0] : 'Belum ada';
+      const avgTx = state.trx ? rp(state.omzet / state.trx) : 'Rp0';
+
+      const data = lapT === 'Mingguan' ? getWeeklySeries() : lapT === 'Bulanan' ? getMonthlySeries() : getDailySeries();
+      const max = Math.max(...data.map(d => d[1]), 0);
+      const total = data.reduce((a, d) => a + d[1], 0);
+
+      document.getElementById('main').innerHTML = `
+        <h1 class="pg">Laporan Pendapatan</h1>
+        <div class="muted">Pantau omzet, transaksi, dan menu terlaris dari usaha <b>${escHtml(user.usaha)}</b>.</div>
+        <div class="tabs">
+          ${['Pendapatan', 'Mingguan', 'Bulanan', 'Analisis']
+            .map(k => `<button class="${lapT === k ? 'on' : ''}" onclick="lapT='${k}';render()">${k}</button>`)
+            .join('')}
+        </div>
+        <div class="g4">
+          ${stat('Omzet bulan ini', rp(state.omzet))}
+          ${stat('Total transaksi', state.trx)}
+          ${stat('Menu terlaris', escHtml(topName))}
+          ${stat('Rata-rata transaksi', avgTx)}
+        </div>
+        <div class="card" style="margin-top:18px">
+          <div class="row" style="justify-content:space-between;margin:0">
+            <b>${lapT === 'Analisis' ? 'Analisis Performa Usaha' : 'Grafik Pendapatan (' + lapT + ')'}</b>
+            <button class="btn g s" onclick="toast('Laporan sedang disiapkan untuk diunduh')">Export PDF</button>
+          </div>
+          ${lapT === 'Analisis'
+            ? `<ul style="margin:14px 0;padding-left:20px">
+                 <li>Total menu aktif pada usaha <b>${escHtml(user.usaha)}</b>: <b>${state.menu.length} menu</b>.</li>
+                 <li>Lokasi analisis aktif: <b>${escHtml(getSelectedLocation().name)}</b> (skor potensi ${getSelectedLocation().score}/100).</li>
+                 <li>${top.length
+                   ? 'Menu terlaris saat ini adalah <b>' + escHtml(top[0][0]) + '</b> (' + top[0][1] + ' terjual).'
+                   : 'Belum ada penjualan tercatat. Catat transaksi di Kasir (POS) untuk melihat analisis menu terlaris.'}</li>
+               </ul>`
+            : state.history.length
+              ? `${chart(data, max, rp)}<div class="muted" style="margin-top:12px">Total periode: <b>${rp(total)}</b></div>`
+              : `<div class="empty">
+                   <h3>Belum Ada Transaksi Tercatat</h3>
+                   <p class="muted">Grafik pendapatan akan muncul otomatis setelah kamu mencatat penjualan di halaman Kasir (POS).</p>
+                   <a class="btn" style="margin-top:8px" href="kasir.html">Buka Kasir (POS)</a>
+                 </div>`}
+        </div>
+        ${state.history.length ? `
+          <div class="card" style="margin-top:18px">
+            <b>Riwayat Transaksi Terbaru</b>
+            <table style="margin-top:10px">
+              <tr><th>Waktu</th><th>Menu Terjual</th><th>Metode</th><th>Total</th></tr>
+              ${state.history.slice(-8).reverse().map(tx => `
+                <tr>
+                  <td>${new Date(tx.date).toLocaleString('id-ID')}</td>
+                  <td>${(tx.items || []).map(i => `${escHtml(i.n)} ×${i.q}`).join(', ')}</td>
+                  <td><span class="tag">${escHtml(tx.pay)}</span></td>
+                  <td><b>${rp(tx.total)}</b></td>
+                </tr>
+              `).join('')}
+            </table>
+          </div>
+        ` : ''}
+      `;
+    }
+
+    if (initLayout('lap', { requiresBusiness: true, featureName: 'Laporan Pendapatan' })) {
+      render();
+    }
+  </script>
+</body>
+</html>

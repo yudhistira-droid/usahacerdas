@@ -1,0 +1,411 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Pembayaran - UsahaCerdas</title>
+  <link rel="icon" type="image/svg+xml" href="assets/logo.svg">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <aside>
+    <a class="brand" href="index.html">
+      <img class="logo" src="assets/logo.svg" alt="Logo UsahaCerdas">
+      <div><b>UsahaCerdas</b><small>Platform Pendamping Usaha</small></div>
+    </a>
+    <nav id="nav"></nav>
+  </aside>
+
+  <div class="wrap">
+    <header>
+      <input id="global-search" placeholder="Cari menu, produk, atau jasa...">
+      <div class="hr">
+        <a href="keranjang.html">🛒 Keranjang (<span id="cc">0</span>)</a>
+        <span>Profil</span>
+      </div>
+    </header>
+    <main id="main"></main>
+  </div>
+
+  <div id="t" class="toast"></div>
+
+  <script src="supabase/config.js"></script>
+  <script src="supabase/client.js"></script>
+  <script src="app.js"></script>
+  <script>
+    let secondsLeft = 15 * 60;
+    let timerHandle = null;
+
+    function allChannels() {
+      return [...PAYMENT_CHANNELS.ewallet, ...PAYMENT_CHANNELS.mbanking];
+    }
+
+    function getChannel(id) {
+      return allChannels().find(c => c.id === id) || PAYMENT_CHANNELS.ewallet[0];
+    }
+
+    function buildVirtualNumber(prefix, telp, refSeed) {
+      const digits = String(telp || '').replace(/\D/g, '');
+      const tail = digits.length >= 8 ? digits.slice(-10) : String(refSeed).padStart(10, '8');
+      const raw = prefix + tail;
+      return raw.replace(/(.{5})(.{4})(.{4})(.*)/, '$1 $2 $3 $4').trim();
+    }
+
+    function buildQrisSvg(seedStr) {
+      const size = 21;
+      const cell = 8;
+      let hash = 2166136261;
+      for (let i = 0; i < seedStr.length; i++) {
+        hash ^= seedStr.charCodeAt(i);
+        hash = Math.imul(hash, 16777619);
+      }
+      const finder = (ox, oy) => {
+        let out = '';
+        for (let r = 0; r < 7; r++) {
+          for (let c = 0; c < 7; c++) {
+            const border = r === 0 || r === 6 || c === 0 || c === 6;
+            const inner = r >= 2 && r <= 4 && c >= 2 && c <= 4;
+            if (border || inner) {
+              out += `<rect x="${(ox + c) * cell}" y="${(oy + r) * cell}" width="${cell}" height="${cell}" fill="#17243a"/>`;
+            }
+          }
+        }
+        return out;
+      };
+      let rects = finder(0, 0) + finder(size - 7, 0) + finder(0, size - 7);
+      for (let r = 0; r < size; r++) {
+        for (let c = 0; c < size; c++) {
+          const inFinder =
+            (r < 8 && c < 8) || (r < 8 && c >= size - 8) || (r >= size - 8 && c < 8);
+          if (inFinder) continue;
+          const v = Math.abs(Math.sin(hash * 0.0001 + r * 13.7 + c * 29.3) * 10000);
+          if (v - Math.floor(v) > 0.48) {
+            rects += `<rect x="${c * cell}" y="${r * cell}" width="${cell}" height="${cell}" fill="#17243a"/>`;
+          }
+        }
+      }
+      const totalPx = size * cell;
+      return `<svg width="${totalPx}" height="${totalPx}" viewBox="0 0 ${totalPx} ${totalPx}" style="display:block;background:#fff;padding:8px;border:1px solid var(--line);border-radius:10px">${rects}</svg>`;
+    }
+
+    function formatClock(sec) {
+      const m = String(Math.floor(sec / 60)).padStart(2, '0');
+      const s = String(sec % 60).padStart(2, '0');
+      return `${m}:${s}`;
+    }
+
+    function copyText(txt, label) {
+      const clean = txt.replace(/\s+/g, '');
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        navigator.clipboard.writeText(clean).catch(() => {});
+      }
+      toast((label || 'Kode') + ' berhasil disalin: ' + clean);
+    }
+
+    function selectPayMethod(method) {
+      const p = state.pendingCheckout;
+      if (!p) return;
+      if (method === 'cod' && p.onlyConsult) {
+        toast('COD tidak tersedia untuk sesi konsultasi online via Zoom');
+        return;
+      }
+      p.paymentMethod = method;
+      state.payment.method = method;
+      saveState(state);
+      render();
+    }
+
+    function selectPayChannel(chId) {
+      const p = state.pendingCheckout;
+      if (!p) return;
+      p.paymentMethod = 'ewallet_mbanking';
+      p.paymentChannel = chId;
+      state.payment.method = 'ewallet_mbanking';
+      state.payment.channel = chId;
+      saveState(state);
+      render();
+    }
+
+    function confirmPayment() {
+      const p = state.pendingCheckout;
+      if (!p || !Array.isArray(p.cart) || !p.cart.length) {
+        location.href = 'keranjang.html';
+        return;
+      }
+      if (p.paymentMethod === 'cod' && p.onlyConsult) {
+        toast('Pilih QRIS atau E-Wallet / M-Banking untuk sesi konsultasi via Zoom');
+        return;
+      }
+
+      const user = getCurrentUser();
+      const ch = getChannel(p.paymentChannel);
+      const isCod = p.paymentMethod === 'cod';
+      const isQris = p.paymentMethod === 'qris';
+
+      const paymentLabel = isCod
+        ? 'COD (Bayar di Tempat)'
+        : isQris
+          ? 'QRIS'
+          : `${ch.type} — ${ch.label}`;
+      const paymentStatus = isCod ? 'Bayar di Tempat (COD)' : 'Lunas';
+      const payRef = p.refCode || 'PAY-' + (100000 + Math.floor(Math.random() * 899999));
+
+      const baseNo = 'UC-2026-' + (1000 + Math.floor(Math.random() * 9000));
+      const grouped = {};
+      p.cart.forEach(x => {
+        const key = x.isConsult ? 'Layanan Konsultasi' : (x.toko || 'UsahaCerdas').trim();
+        if (!grouped[key]) grouped[key] = { isConsult: Boolean(x.isConsult), items: [] };
+        grouped[key].items.push({ n: x.n, p: x.p, q: x.q, toko: x.toko || (x.isConsult ? 'Layanan Konsultasi' : '') });
+      });
+
+      const groupKeys = Object.keys(grouped);
+      const allOrders = getAllOrders();
+      const createdNos = [];
+      let feeApplied = false;
+
+      groupKeys.forEach((tokoName, idx) => {
+        const grp = grouped[tokoName];
+        const items = grp.items;
+        const storeSub = items.reduce((a, b) => a + b.p * b.q, 0);
+        const isZoomOrder = grp.isConsult;
+        const storeFee = !isZoomOrder && !feeApplied ? ((feeApplied = true), p.ongkir || 0) : 0;
+        const merchant = isZoomOrder ? null : findMerchantByStoreName(tokoName);
+        const orderNo = groupKeys.length > 1 ? `${baseNo}-${idx + 1}` : baseNo;
+        createdNos.push(orderNo);
+
+        allOrders.push({
+          no: orderNo,
+          parentNo: baseNo,
+          date: new Date().toISOString(),
+          customerEmail: user.email.toLowerCase(),
+          customerName: p.nama,
+          toko: tokoName,
+          merchantEmail: merchant ? merchant.email.toLowerCase() : '',
+          items,
+          subtotal: storeSub,
+          ongkir: storeFee,
+          total: storeSub + storeFee,
+          status: isZoomOrder ? 'Terjadwal' : 'Menunggu',
+          step: isZoomOrder ? 3 : 1,
+          deliveryMethod: isZoomOrder ? 'zoom' : p.deliveryMethod,
+          deliveryLabel: isZoomOrder ? 'Via Zoom (Online)' : p.deliveryLabel,
+          eta: isZoomOrder ? p.zoomSched : p.eta,
+          courier: isZoomOrder ? 'Zoom Meeting' : p.courier,
+          meetLink: isZoomOrder ? p.zoomLink : '',
+          paymentMethod: paymentLabel,
+          paymentStatus,
+          paymentRef: payRef,
+          nama: p.nama,
+          telp: p.telp,
+          alamat: isZoomOrder ? 'Online via Zoom Meeting' : p.alamat
+        });
+      });
+
+      saveAllOrders(allOrders);
+      state.last = {
+        no: createdNos.join(', '),
+        t: p.total,
+        ongkir: p.ongkir,
+        deliveryLabel: p.summaryDeliveryLabel,
+        eta: p.summaryEta,
+        meetLink: p.hasConsult ? p.zoomLink : '',
+        paymentMethod: paymentLabel,
+        paymentStatus,
+        paymentRef: payRef
+      };
+      state.cart = [];
+      state.pendingCheckout = null;
+      saveState(state);
+      location.href = 'sukses.html';
+    }
+
+    function renderPaymentPanel(p) {
+      const method = p.paymentMethod || 'qris';
+      const ch = getChannel(p.paymentChannel);
+      const vaNum = buildVirtualNumber(ch.prefix, p.telp, p.refCode || '882026');
+
+      if (method === 'cod') {
+        return `
+          <div class="pay-box">
+            <div class="row" style="justify-content:space-between;margin:0">
+              <b style="color:var(--navy)">💵 Pembayaran COD (Bayar di Tempat)</b>
+              <span class="tag w">Bayar saat pesanan tiba</span>
+            </div>
+            <p class="muted" style="margin:8px 0 12px">Siapkan uang tunai sebesar <b style="color:var(--ink)">${rp(p.total)}</b> untuk dibayarkan langsung kepada kurir saat pesanan tiba atau saat pengambilan di toko.</p>
+            <div class="item"><span class="muted">Penerima</span><b>${escHtml(p.nama)}</b></div>
+            <div class="item"><span class="muted">Tujuan</span><span style="text-align:right">${escHtml(p.alamat || 'Sesuai data pemesan')}</span></div>
+            <button class="btn" style="width:100%;margin-top:14px" onclick="confirmPayment()">Konfirmasi Pesanan COD (${rp(p.total)}) ✓</button>
+          </div>
+        `;
+      }
+
+      if (method === 'qris') {
+        return `
+          <div class="pay-box">
+            <div class="row" style="justify-content:space-between;margin:0">
+              <b style="color:var(--navy)">📱 Pembayaran via QRIS</b>
+              <span class="tag">Batas waktu: <b id="pay-cd">${formatClock(secondsLeft)}</b></span>
+            </div>
+            <div class="qris-wrap" style="margin-top:14px">
+              <div class="qris-card">
+                <b style="font-size:15px;color:var(--navy);letter-spacing:1px">QRIS • USAHACERDAS</b>
+                <div class="muted" style="font-size:11px">NMID: ID1026008844219 • Ref ${escHtml(p.refCode)}</div>
+                ${buildQrisSvg(p.refCode + ':' + p.total)}
+                <b class="price" style="font-size:18px">${rp(p.total)}</b>
+              </div>
+              <div class="muted" style="font-size:12px;max-width:420px">
+                Scan QRIS di atas menggunakan <b>GoPay, OVO, DANA, ShopeePay, BCA Mobile, Livin' by Mandiri, BRImo,</b> atau aplikasi M-Banking lainnya, lalu tekan tombol konfirmasi di bawah.
+              </div>
+            </div>
+            <button class="btn" style="width:100%;margin-top:16px" onclick="confirmPayment()">Saya Sudah Scan &amp; Bayar (QRIS) ✓</button>
+          </div>
+        `;
+      }
+
+      return `
+        <div class="pay-box">
+          <div class="row" style="justify-content:space-between;margin:0">
+            <b style="color:var(--navy)">🏦 E-Wallet / M-Banking</b>
+            <span class="tag">Batas waktu: <b id="pay-cd">${formatClock(secondsLeft)}</b></span>
+          </div>
+
+          <div style="margin-top:12px">
+            <div class="muted" style="font-size:12px;margin-bottom:6px"><b>E-Wallet</b></div>
+            <div class="qchips" style="margin-top:0">
+              ${PAYMENT_CHANNELS.ewallet.map(c => `
+                <button type="button" class="chip ${ch.id === c.id ? 'on' : ''}" onclick="selectPayChannel('${c.id}')">${escHtml(c.label)}</button>
+              `).join('')}
+            </div>
+            <div class="muted" style="font-size:12px;margin:10px 0 6px"><b>M-Banking (Virtual Account)</b></div>
+            <div class="qchips" style="margin-top:0">
+              ${PAYMENT_CHANNELS.mbanking.map(c => `
+                <button type="button" class="chip ${ch.id === c.id ? 'on' : ''}" onclick="selectPayChannel('${c.id}')">${escHtml(c.label)}</button>
+              `).join('')}
+            </div>
+          </div>
+
+          <div style="margin-top:14px">
+            <div class="muted" style="font-size:12px;margin-bottom:6px">
+              ${ch.type === 'E-Wallet' ? 'Kode Pembayaran / Nomor Tujuan ' + escHtml(ch.label) : 'Nomor ' + escHtml(ch.label)}
+            </div>
+            <div class="va-code">
+              <span>${escHtml(vaNum)}</span>
+              <button type="button" class="btn g s" onclick="copyText('${escHtml(vaNum)}','${escHtml(ch.label)}')">📋 Salin</button>
+            </div>
+            <div class="item" style="margin-top:8px"><span class="muted">Nominal transfer tepat</span><b class="price">${rp(p.total)}</b></div>
+            <div class="item"><span class="muted">Penerima</span><b>UsahaCerdas Payment (${escHtml(ch.label)})</b></div>
+            <ol class="muted" style="font-size:12px;margin:10px 0 0;padding-left:18px;line-height:1.7">
+              <li>Buka aplikasi <b>${escHtml(ch.label)}</b> di ponsel kamu.</li>
+              <li>Pilih menu <b>${ch.type === 'E-Wallet' ? 'Transfer / Bayar' : 'Transfer Virtual Account'}</b> dan masukkan nomor di atas.</li>
+              <li>Pastikan nominal sesuai <b>${rp(p.total)}</b>, selesaikan pembayaran, lalu klik konfirmasi di bawah.</li>
+            </ol>
+          </div>
+
+          <button class="btn" style="width:100%;margin-top:16px" onclick="confirmPayment()">Konfirmasi Pembayaran (${escHtml(ch.label)}) ✓</button>
+        </div>
+      `;
+    }
+
+    function render() {
+      const p = state.pendingCheckout;
+      if (!p || !Array.isArray(p.cart) || !p.cart.length) {
+        document.getElementById('main').innerHTML = `
+          <div class="card empty" style="max-width:540px;margin:32px auto">
+            <h3>Belum Ada Tagihan Pembayaran</h3>
+            <p class="muted">Silakan pilih produk atau layanan di Keranjang terlebih dahulu sebelum melanjutkan ke pembayaran.</p>
+            <div class="row" style="justify-content:center;margin-top:14px">
+              <a class="btn" href="keranjang.html">Ke Keranjang</a>
+              <a class="btn g" href="etalase.html">Ke Etalase Digital</a>
+            </div>
+          </div>
+        `;
+        return;
+      }
+
+      const method = p.paymentMethod || 'qris';
+
+      document.getElementById('main').innerHTML = `
+        <div class="row" style="justify-content:space-between;margin:0;align-items:flex-start">
+          <div>
+            <h1 class="pg">Pembayaran Pesanan</h1>
+            <div class="muted">Pilih metode pembayaran (COD, QRIS, atau E-Wallet / M-Banking) lalu selesaikan transaksi.</div>
+          </div>
+          <a class="btn g s" href="keranjang.html">← Kembali ke Keranjang</a>
+        </div>
+
+        <div class="g2c" style="margin-top:18px">
+          <div class="card">
+            <b>Pilih Metode Pembayaran</b>
+            <div class="choice-list" style="margin-top:12px">
+              <label class="choice ${method === 'cod' ? 'on' : ''}" style="${p.onlyConsult ? 'opacity:.52;cursor:not-allowed;background:#fafafa' : ''}">
+                <input type="radio" name="pm" value="cod" ${method === 'cod' ? 'checked' : ''} ${p.onlyConsult ? 'disabled' : ''} onchange="selectPayMethod('cod')">
+                <div style="flex:1">
+                  <div class="row" style="justify-content:space-between;margin:0">
+                    <b style="font-size:13px">💵 COD (Bayar di Tempat)</b>
+                    ${p.onlyConsult ? '<span class="tag r">Tidak tersedia untuk Zoom</span>' : '<span class="tag w">Tunai</span>'}
+                  </div>
+                  <small class="muted">${p.onlyConsult ? 'Sesi konsultasi online via Zoom menggunakan QRIS atau E-Wallet/M-Banking' : 'Bayar tunai langsung saat pesanan tiba atau diambil di toko'}</small>
+                </div>
+              </label>
+
+              <label class="choice ${method === 'qris' ? 'on' : ''}">
+                <input type="radio" name="pm" value="qris" ${method === 'qris' ? 'checked' : ''} onchange="selectPayMethod('qris')">
+                <div style="flex:1">
+                  <div class="row" style="justify-content:space-between;margin:0">
+                    <b style="font-size:13px">📱 QRIS</b>
+                    <span class="tag live">Instan</span>
+                  </div>
+                  <small class="muted">Scan kode QRIS dengan semua aplikasi e-wallet &amp; m-banking</small>
+                </div>
+              </label>
+
+              <label class="choice ${method === 'ewallet_mbanking' ? 'on' : ''}">
+                <input type="radio" name="pm" value="ewallet_mbanking" ${method === 'ewallet_mbanking' ? 'checked' : ''} onchange="selectPayMethod('ewallet_mbanking')">
+                <div style="flex:1">
+                  <div class="row" style="justify-content:space-between;margin:0">
+                    <b style="font-size:13px">🏦 E-Wallet / M-Banking</b>
+                    <span class="tag">GoPay • OVO • DANA • VA Bank</span>
+                  </div>
+                  <small class="muted">Transfer via GoPay, OVO, DANA, ShopeePay, atau Virtual Account BCA / BRI / Mandiri / BNI</small>
+                </div>
+              </label>
+            </div>
+
+            ${renderPaymentPanel(p)}
+          </div>
+
+          <div class="card" style="align-self:start">
+            <b>Ringkasan Pesanan</b>
+            <div style="margin-top:8px">
+              ${p.cart.map(x => `
+                <div class="item">
+                  <div>
+                    <b>${escHtml(x.n)}</b>
+                    <div class="muted" style="font-size:12px">${x.toko ? escHtml(x.toko) + ' • ' : ''}${x.q} × ${rp(x.p)}</div>
+                  </div>
+                  <b>${rp(x.p * x.q)}</b>
+                </div>
+              `).join('')}
+              <div class="item"><span class="muted">Pengiriman</span><b>${escHtml(p.summaryDeliveryLabel)}</b></div>
+              <div class="item"><span class="muted">Subtotal</span><span>${rp(p.subtotal)}</span></div>
+              <div class="item"><span class="muted">Ongkir</span><span>${p.ongkir ? rp(p.ongkir) : 'Gratis'}</span></div>
+              <div class="item"><b>Total bayar</b><b class="price">${rp(p.total)}</b></div>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    if (initLayout('cart')) {
+      render();
+      timerHandle = setInterval(() => {
+        if (secondsLeft > 0) {
+          secondsLeft--;
+          const el = document.getElementById('pay-cd');
+          if (el) el.textContent = formatClock(secondsLeft);
+        }
+      }, 1000);
+    }
+  </script>
+</body>
+</html>

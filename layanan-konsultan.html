@@ -1,0 +1,217 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Layanan & Jadwal Konsultan - UsahaCerdas</title>
+  <link rel="icon" type="image/svg+xml" href="assets/logo.svg">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <aside>
+    <a class="brand" href="index.html">
+      <img class="logo" src="assets/logo.svg" alt="Logo UsahaCerdas">
+      <div><b>UsahaCerdas</b><small>Platform Pendamping Usaha</small></div>
+    </a>
+    <nav id="nav"></nav>
+  </aside>
+
+  <div class="wrap">
+    <header>
+      <input id="global-search" placeholder="Cari permintaan sesi atau klien...">
+      <div class="hr">
+        <a href="permintaan-konsultasi.html">📅 Permintaan Sesi</a>
+        <span>Profil</span>
+      </div>
+    </header>
+    <main id="main"></main>
+  </div>
+
+  <div id="t" class="toast"></div>
+
+  <script src="supabase/config.js"></script>
+  <script src="supabase/client.js"></script>
+  <script src="app.js"></script>
+  <script>
+    let modalOpen = false;
+    let editIdx = null;
+
+    function openSrvModal(idx) {
+      editIdx = typeof idx === 'number' ? idx : null;
+      modalOpen = true;
+      render();
+    }
+
+    function closeSrvModal() {
+      modalOpen = false;
+      editIdx = null;
+      render();
+    }
+
+    function saveSrvForm(e) {
+      e.preventDefault();
+      const title = document.getElementById('k-title').value.trim();
+      const bidang = document.getElementById('k-bidang').value;
+      const durasi = Math.max(30, Math.round(+document.getElementById('k-dur').value || 60));
+      const tarif = Math.max(25000, Math.round(+document.getElementById('k-tarif').value || 150000));
+      const jadwal = document.getElementById('k-jadwal').value.trim() || 'Senin – Jumat, 09.00 – 17.00 WIB';
+      const desc = document.getElementById('k-desc').value.trim();
+
+      if (!title) {
+        document.getElementById('k-err').innerHTML = '<div class="alert err">Nama layanan konsultasi wajib diisi.</div>';
+        return;
+      }
+
+      if (!Array.isArray(state.services)) state.services = [];
+      if (editIdx !== null && state.services[editIdx]) {
+        state.services[editIdx] = {
+          ...state.services[editIdx],
+          title,
+          bidang,
+          durasi,
+          tarif,
+          jadwal,
+          desc
+        };
+        toast('Layanan konsultasi diperbarui');
+      } else {
+        state.services.push({
+          id: 'ksrv-' + Date.now(),
+          title,
+          bidang,
+          durasi,
+          tarif,
+          jadwal,
+          desc,
+          aktif: true
+        });
+        toast('Layanan baru dipublikasikan ke halaman Konsultasi');
+      }
+      saveState(state);
+      closeSrvModal();
+    }
+
+    function toggleSrvActive(idx) {
+      if (!state.services[idx]) return;
+      state.services[idx].aktif = state.services[idx].aktif === false;
+      saveState(state);
+      toast(state.services[idx].aktif ? 'Layanan diaktifkan' : 'Layanan dinonaktifkan');
+      render();
+    }
+
+    function deleteSrv(idx) {
+      if (!state.services[idx]) return;
+      const name = state.services[idx].title;
+      state.services.splice(idx, 1);
+      saveState(state);
+      toast('Layanan "' + name + '" dihapus');
+      render();
+    }
+
+    function renderModal(user) {
+      if (!modalOpen) return '';
+      const cur = editIdx !== null ? state.services[editIdx] : null;
+      const bidangList = [
+        'Pendamping UMKM',
+        'Konsultan Pemasaran',
+        'Analis Bisnis & Keuangan',
+        'Konsultan Operasional & F&B',
+        'Legalitas & Perizinan UMKM'
+      ];
+      const selBidang = (cur && cur.bidang) || user.bidang || 'Pendamping UMKM';
+
+      return `
+        <div class="modal" onclick="if(event.target===this)closeSrvModal()">
+          <div class="card mbox">
+            <div class="row" style="justify-content:space-between;margin:0">
+              <b style="font-size:18px">${cur ? 'Edit Layanan Konsultasi' : 'Tambah Layanan Konsultasi'}</b>
+              <button class="btn g s" onclick="closeSrvModal()">✕ Tutup</button>
+            </div>
+            <div id="k-err"></div>
+            <form class="auth-form" onsubmit="saveSrvForm(event)" novalidate>
+              <div class="field">
+                <label for="k-title">Nama paket / layanan konsultasi</label>
+                <input id="k-title" type="text" placeholder="Contoh: Audit Keuangan & HPP UMKM" value="${escHtml(cur ? cur.title : '')}" required>
+              </div>
+              <div class="field">
+                <label for="k-bidang">Bidang keahlian</label>
+                <select id="k-bidang">
+                  ${bidangList.map(b => `<option value="${b}" ${selBidang === b ? 'selected' : ''}>${b}</option>`).join('')}
+                </select>
+              </div>
+              <div class="g2">
+                <div class="field">
+                  <label for="k-dur">Durasi (menit)</label>
+                  <input id="k-dur" type="number" min="30" value="${cur ? cur.durasi : 60}">
+                </div>
+                <div class="field">
+                  <label for="k-tarif">Tarif per sesi (Rp)</label>
+                  <input id="k-tarif" type="number" min="25000" value="${cur ? cur.tarif : (user.tarif || 150000)}">
+                </div>
+              </div>
+              <div class="field">
+                <label for="k-jadwal">Jadwal ketersediaan</label>
+                <input id="k-jadwal" type="text" placeholder="Contoh: Senin – Sabtu, 10.00 – 19.00 WIB" value="${escHtml(cur ? cur.jadwal : 'Senin – Jumat, 09.00 – 17.00 WIB')}">
+              </div>
+              <div class="field">
+                <label for="k-desc">Deskripsi singkat layanan</label>
+                <input id="k-desc" type="text" placeholder="Apa yang akan dibahas dalam sesi ini?" value="${escHtml(cur ? cur.desc : '')}">
+              </div>
+              <div class="row" style="justify-content:flex-end;margin-top:6px">
+                <button type="button" class="btn g s" onclick="closeSrvModal()">Batal</button>
+                <button type="submit" class="btn s">Simpan Layanan</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      `;
+    }
+
+    function render() {
+      const user = getCurrentUser();
+      const services = state.services || [];
+
+      document.getElementById('main').innerHTML = `
+        <div class="row" style="justify-content:space-between;margin:0;align-items:flex-start">
+          <div>
+            <h1 class="pg">Layanan &amp; Jadwal Saya</h1>
+            <div class="muted">Layanan aktif yang kamu buat di sini akan otomatis tampil di menu <b>Konsultasi</b> untuk dipesan klien.</div>
+          </div>
+          <button class="btn" onclick="openSrvModal()">+ Tambah Layanan</button>
+        </div>
+
+        ${services.length
+          ? `<div class="g3" style="margin-top:18px">
+               ${services.map((s, idx) => `
+                 <div class="card">
+                   <div class="row" style="justify-content:space-between;margin:0">
+                     <span class="tag">${escHtml(s.bidang)}</span>
+                     <span class="tag ${s.aktif === false ? 'r' : 'live'}">${s.aktif === false ? 'Nonaktif' : 'Aktif'}</span>
+                   </div>
+                   <h3 style="margin:10px 0 4px;font-size:16px">${escHtml(s.title)}</h3>
+                   <div class="muted" style="font-size:13px">${escHtml(s.desc || 'Sesi konsultasi online 1-on-1')}</div>
+                   <div class="muted" style="font-size:12px;margin-top:8px">⏱ ${s.durasi} menit • 📅 ${escHtml(s.jadwal)}</div>
+                   <div class="price" style="margin-top:10px">${rp(s.tarif)} / sesi</div>
+                   <div class="row" style="margin-top:12px;gap:6px">
+                     <button class="btn g s" onclick="openSrvModal(${idx})">Edit</button>
+                     <button class="btn g s" onclick="toggleSrvActive(${idx})">${s.aktif === false ? 'Aktifkan' : 'Nonaktifkan'}</button>
+                     <button class="btn danger s" onclick="deleteSrv(${idx})">Hapus</button>
+                   </div>
+                 </div>
+               `).join('')}
+             </div>`
+          : `<div class="card empty" style="margin-top:18px">
+               <h3>Belum Ada Layanan Konsultasi</h3>
+               <p class="muted">Buat paket konsultasi pertamamu agar pemilik usaha dan calon pengusaha dapat memesan sesi bersamamu.</p>
+               <button class="btn" style="margin-top:10px" onclick="openSrvModal()">+ Buat Layanan Pertama</button>
+             </div>`}
+        ${renderModal(user)}
+      `;
+    }
+
+    if (initLayout('srv_k', { allowedRoles: ['konsultan'], featureName: 'Layanan & Jadwal' })) {
+      render();
+    }
+  </script>
+</body>
+</html>

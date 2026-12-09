@@ -1,0 +1,371 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Manajemen Stok - UsahaCerdas</title>
+  <link rel="icon" type="image/svg+xml" href="assets/logo.svg">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <aside>
+    <a class="brand" href="index.html">
+      <img class="logo" src="assets/logo.svg" alt="Logo UsahaCerdas">
+      <div><b>UsahaCerdas</b><small>Platform Pendamping Usaha</small></div>
+    </a>
+    <nav id="nav"></nav>
+  </aside>
+
+  <div class="wrap">
+    <header>
+      <input id="global-search" placeholder="Cari menu, produk, atau jasa...">
+      <div class="hr">
+        <a href="keranjang.html">🛒 Keranjang (<span id="cc">0</span>)</a>
+        <span>Profil</span>
+      </div>
+    </header>
+    <main id="main"></main>
+  </div>
+
+  <div id="t" class="toast"></div>
+
+  <script src="supabase/config.js"></script>
+  <script src="supabase/client.js"></script>
+  <script src="app.js"></script>
+  <script>
+    const UNIT_LIST = ['unit', 'kg', 'liter', 'pcs', 'porsi', 'pack', 'botol', 'paket', 'sesi'];
+    const KAT_LIST = ['Layanan / Jasa', 'Produk', 'Bahan baku', 'Kemasan', 'Perlengkapan', 'Makanan', 'Minuman', 'Lainnya'];
+
+    // Pilihan produk / layanan cepat berdasarkan jenis usaha (khususnya selain warung kopi & toko kelontong)
+    const PRODUCT_TEMPLATES = {
+      Laundry: [
+        { n: 'Laundry Per Kilo (Cuci + Setrika)', c: 'Layanan / Jasa', u: 'kg', s: 50, m: 10, h: 7000, menu: true },
+        { n: 'Cuci Kering Per Kilo', c: 'Layanan / Jasa', u: 'kg', s: 50, m: 10, h: 5000, menu: true },
+        { n: 'Cuci Express Per Kilo (6 Jam)', c: 'Layanan / Jasa', u: 'kg', s: 30, m: 5, h: 12000, menu: true },
+        { n: 'Setrika Saja Per Kilo', c: 'Layanan / Jasa', u: 'kg', s: 40, m: 10, h: 4000, menu: true },
+        { n: 'Cuci Bedcover / Selimut', c: 'Layanan / Jasa', u: 'pcs', s: 20, m: 5, h: 25000, menu: true },
+        { n: 'Deterjen Cair Laundry', c: 'Bahan baku', u: 'liter', s: 15, m: 5, h: 25000, menu: false },
+        { n: 'Pewangi / Parfum Laundry', c: 'Bahan baku', u: 'liter', s: 10, m: 3, h: 30000, menu: false },
+        { n: 'Plastik Packing Laundry', c: 'Kemasan', u: 'pack', s: 20, m: 5, h: 18000, menu: false }
+      ],
+      Jasa: [
+        { n: 'Layanan Reguler', c: 'Layanan / Jasa', u: 'sesi', s: 30, m: 5, h: 35000, menu: true },
+        { n: 'Layanan Express / Prioritas', c: 'Layanan / Jasa', u: 'sesi', s: 15, m: 3, h: 60000, menu: true },
+        { n: 'Paket Perawatan Lengkap', c: 'Layanan / Jasa', u: 'paket', s: 20, m: 5, h: 85000, menu: true },
+        { n: 'Bahan Habis Pakai', c: 'Bahan baku', u: 'pcs', s: 25, m: 5, h: 15000, menu: false },
+        { n: 'Perlengkapan Operasional', c: 'Perlengkapan', u: 'unit', s: 10, m: 3, h: 50000, menu: false }
+      ],
+      'Kuliner / Makanan & Minuman': [
+        { n: 'Paket Makanan Utama', c: 'Makanan', u: 'porsi', s: 30, m: 5, h: 18000, menu: true },
+        { n: 'Minuman Segar', c: 'Minuman', u: 'pcs', s: 40, m: 10, h: 8000, menu: true },
+        { n: 'Paket Nasi Box / Katering', c: 'Makanan', u: 'paket', s: 25, m: 5, h: 25000, menu: true },
+        { n: 'Bahan Baku Dapur', c: 'Bahan baku', u: 'kg', s: 15, m: 5, h: 35000, menu: false },
+        { n: 'Kemasan / Kotak Makan', c: 'Kemasan', u: 'pack', s: 20, m: 5, h: 22000, menu: false }
+      ],
+      Lainnya: [
+        { n: 'Layanan Per Kilo', c: 'Layanan / Jasa', u: 'kg', s: 40, m: 10, h: 10000, menu: true },
+        { n: 'Produk Satuan', c: 'Produk', u: 'pcs', s: 25, m: 5, h: 20000, menu: true },
+        { n: 'Paket Layanan', c: 'Layanan / Jasa', u: 'paket', s: 15, m: 3, h: 50000, menu: true },
+        { n: 'Bahan Pendukung', c: 'Bahan baku', u: 'unit', s: 20, m: 5, h: 15000, menu: false }
+      ]
+    };
+
+    let stF = 'semua';
+    let addOpen = false;
+    let draft = null;
+
+    function getBusinessTemplates(user) {
+      const jenis = (user && user.jenisUsaha) || '';
+      if (jenis === 'Kedai Kopi / Kafe' || jenis === 'Retail / Toko') return [];
+      return PRODUCT_TEMPLATES[jenis] || PRODUCT_TEMPLATES.Lainnya;
+    }
+
+    function openAddStock(preset) {
+      const user = getCurrentUser();
+      const isLaundry = user && user.jenisUsaha === 'Laundry';
+      draft = preset
+        ? { ...preset }
+        : {
+            n: '',
+            k: '',
+            c: isLaundry ? 'Layanan / Jasa' : 'Produk',
+            u: isLaundry ? 'kg' : 'unit',
+            s: 20,
+            m: 5,
+            h: 0,
+            menu: isLaundry
+          };
+      addOpen = true;
+      render();
+    }
+
+    function applyTemplate(idx) {
+      const templates = getBusinessTemplates(getCurrentUser());
+      const tpl = templates[idx];
+      if (!tpl) return;
+      draft = { ...tpl, k: '' };
+      render();
+    }
+
+    function closeAddStock() {
+      addOpen = false;
+      draft = null;
+      render();
+    }
+
+    function saveStockForm(e) {
+      e.preventDefault();
+      const nama = document.getElementById('s-nama').value.trim();
+      const sku = document.getElementById('s-sku').value.trim();
+      const kat = document.getElementById('s-kat').value;
+      const unit = document.getElementById('s-unit').value || 'unit';
+      const qty = Math.max(0, Math.round(+document.getElementById('s-qty').value || 0));
+      const min = Math.max(1, Math.round(+document.getElementById('s-min').value || 5));
+      const harga = Math.max(0, Math.round(+document.getElementById('s-harga').value || 0));
+      const syncMenu = Boolean(document.getElementById('s-menu')?.checked);
+
+      if (!nama) {
+        document.getElementById('s-err').innerHTML = '<div class="alert err">Nama barang / produk wajib diisi.</div>';
+        return;
+      }
+      if (syncMenu && harga <= 0) {
+        document.getElementById('s-err').innerHTML =
+          '<div class="alert err">Harga satuan harus lebih dari 0 agar bisa ditampilkan di Kasir & Etalase.</div>';
+        return;
+      }
+
+      const autoSku =
+        sku ||
+        ((nama.replace(/[^a-zA-Z0-9 ]/g, '').split(/\s+/).filter(Boolean).map(w => w[0]).join('').toUpperCase().slice(0, 3) || 'BRG') +
+          '-' +
+          String(state.stok.length + 1).padStart(2, '0'));
+
+      let menuId = null;
+      if (syncMenu) {
+        menuId = 'mn-' + Date.now() + '-' + Math.floor(Math.random() * 1000);
+        state.menu.push({
+          id: menuId,
+          n: nama,
+          c: kat,
+          p: harga,
+          u: unit
+        });
+      }
+
+      state.stok.push({
+        id: 'st-' + Date.now(),
+        menuId,
+        n: nama,
+        k: autoSku,
+        c: kat,
+        u: unit,
+        s: qty,
+        m: min,
+        h: harga
+      });
+      saveState(state);
+      toast(
+        syncMenu
+          ? `"${nama}" ditambahkan ke Stok, Kasir, dan Etalase`
+          : `"${nama}" ditambahkan ke stok`
+      );
+      closeAddStock();
+    }
+
+    function restok(i) {
+      const unit = state.stok[i].u || 'unit';
+      state.stok[i].s += 10;
+      saveState(state);
+      toast(`Stok ${state.stok[i].n} ditambah 10 ${unit}`);
+      render();
+    }
+
+    function hapusStok(i) {
+      const item = state.stok[i];
+      if (!item) return;
+      state.stok.splice(i, 1);
+      if (item.menuId) {
+        state.menu = state.menu.filter(m => m.id !== item.menuId);
+      }
+      saveState(state);
+      toast('Stok "' + item.n + '" dihapus');
+      render();
+    }
+
+    function renderAddModal(user) {
+      if (!addOpen) return '';
+      const d = draft || { n: '', k: '', c: 'Produk', u: 'unit', s: 10, m: 5, h: 0, menu: false };
+      const templates = getBusinessTemplates(user);
+
+      return `
+        <div class="modal" onclick="if(event.target===this)closeAddStock()">
+          <div class="card mbox">
+            <div class="row" style="justify-content:space-between;margin:0">
+              <b style="font-size:18px">Tambah Produk / Bahan Stok</b>
+              <button class="btn g s" onclick="closeAddStock()">✕ Tutup</button>
+            </div>
+
+            ${templates.length ? `
+              <div style="margin-top:12px">
+                <div class="muted" style="font-size:12px;margin-bottom:6px">Pilihan produk cepat untuk <b>${escHtml(user.jenisUsaha || 'Usaha Kamu')}</b>:</div>
+                <div class="qchips" style="margin-top:0">
+                  ${templates.map((t, idx) => `
+                    <button type="button" class="chip ${d.n === t.n ? 'on' : ''}" onclick="applyTemplate(${idx})">
+                      ${escHtml(t.n)} (${escHtml(t.u)})
+                    </button>
+                  `).join('')}
+                </div>
+              </div>
+            ` : ''}
+
+            <div id="s-err"></div>
+            <form class="auth-form" onsubmit="saveStockForm(event)" novalidate>
+              <div class="field">
+                <label for="s-nama">Nama produk / layanan / bahan baku</label>
+                <input id="s-nama" type="text" placeholder="Contoh: Laundry Per Kilo / Cuci Kering / Pewangi 1,5L" value="${escHtml(d.n)}" required>
+              </div>
+              <div class="g3">
+                <div class="field">
+                  <label for="s-sku">SKU (opsional)</label>
+                  <input id="s-sku" type="text" placeholder="Otomatis" value="${escHtml(d.k || '')}">
+                </div>
+                <div class="field">
+                  <label for="s-kat">Kategori</label>
+                  <select id="s-kat">
+                    ${KAT_LIST.map(k => `<option value="${k}" ${d.c === k ? 'selected' : ''}>${k}</option>`).join('')}
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="s-unit">Satuan</label>
+                  <select id="s-unit">
+                    ${UNIT_LIST.map(u => `<option value="${u}" ${(d.u || 'unit') === u ? 'selected' : ''}>${u}</option>`).join('')}
+                  </select>
+                </div>
+              </div>
+              <div class="g3">
+                <div class="field">
+                  <label for="s-qty">Jumlah stok</label>
+                  <input id="s-qty" type="number" min="0" value="${d.s}">
+                </div>
+                <div class="field">
+                  <label for="s-min">Batas menipis</label>
+                  <input id="s-min" type="number" min="1" value="${d.m}">
+                </div>
+                <div class="field">
+                  <label for="s-harga">Harga per satuan (Rp)</label>
+                  <input id="s-harga" type="number" min="0" value="${d.h}">
+                </div>
+              </div>
+              <label style="display:flex;align-items:center;gap:8px;font-size:13px;cursor:pointer">
+                <input id="s-menu" type="checkbox" style="width:auto;padding:0" ${d.menu ? 'checked' : ''}>
+                <span>Tampilkan juga sebagai produk/layanan di <b>Kasir (POS)</b> &amp; <b>Etalase Digital</b></span>
+              </label>
+              <div class="row" style="justify-content:flex-end;margin-top:6px">
+                <button type="button" class="btn g s" onclick="closeAddStock()">Batal</button>
+                <button type="submit" class="btn s">Simpan Barang</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      `;
+    }
+
+    function render() {
+      const user = getCurrentUser();
+      const templates = getBusinessTemplates(user);
+      const STOK = state.stok;
+      const menipis = STOK.filter(x => x.s > 0 && x.s <= x.m).length;
+      const habis = STOK.filter(x => x.s === 0).length;
+      const nilai = STOK.reduce((a, x) => a + x.s * x.h, 0);
+      const list = STOK
+        .map((x, i) => ({ ...x, i }))
+        .filter(x => stF === 'semua' || (stF === 'menipis' && x.s > 0 && x.s <= x.m) || (stF === 'habis' && x.s === 0));
+
+      document.getElementById('main').innerHTML = `
+        <div class="row" style="justify-content:space-between;margin:0">
+          <div>
+            <h1 class="pg">Manajemen Stok</h1>
+            <div class="muted">Pantau persediaan produk, layanan, dan bahan baku usaha <b>${escHtml(user.usaha)}</b>${user.jenisUsaha ? ' (' + escHtml(user.jenisUsaha) + ')' : ''}.</div>
+          </div>
+          <button class="btn" onclick="openAddStock()">+ Tambah Produk / Barang</button>
+        </div>
+
+        <div class="g4" style="margin-top:18px">
+          ${stat('Total item stok', STOK.length)}
+          ${stat('Stok menipis', menipis)}
+          ${stat('Stok habis', habis)}
+          ${stat('Nilai persediaan', rp(nilai))}
+        </div>
+
+        ${templates.length ? `
+          <div class="card" style="margin-top:16px">
+            <b>Pilihan Produk Cepat (${escHtml(user.jenisUsaha || 'Usaha Kamu')})</b>
+            <div class="muted" style="font-size:12px;margin-top:2px">Klik salah satu pilihan untuk menambah produk/layanan atau bahan baku dengan satuan yang sesuai (mis. per kg, liter, pcs).</div>
+            <div class="qchips">
+              ${templates.map((t, idx) => `
+                <button type="button" class="chip" onclick="openAddStock(getBusinessTemplates(getCurrentUser())[${idx}])">
+                  + ${escHtml(t.n)} (${rp(t.h)}/${escHtml(t.u)})
+                </button>
+              `).join('')}
+            </div>
+          </div>
+        ` : ''}
+
+        <div class="tabs">
+          ${[['semua', 'Semua'], ['menipis', 'Menipis'], ['habis', 'Habis']]
+            .map(([k, l]) => `<button class="${stF === k ? 'on' : ''}" onclick="stF='${k}';render()">${l}</button>`)
+            .join('')}
+        </div>
+
+        <div class="card">
+          ${list.length
+            ? `<table>
+                <tr>
+                  <th>Produk / SKU</th>
+                  <th>Kategori</th>
+                  <th>Stok</th>
+                  <th>Status</th>
+                  <th>Harga satuan</th>
+                  <th>Aksi</th>
+                </tr>
+                ${list.map(x => {
+                  const u = x.u || 'unit';
+                  const st = x.s === 0 ? ['Habis', 'r'] : x.s <= x.m ? ['Menipis', 'w'] : ['Aman', ''];
+                  return `
+                    <tr>
+                      <td>
+                        <b>${escHtml(x.n)}</b>
+                        <div class="muted">${escHtml(x.k)}${x.menuId ? ' • Tampil di Kasir & Etalase' : ''}</div>
+                      </td>
+                      <td>${escHtml(x.c)}</td>
+                      <td>${x.s} ${escHtml(u)}</td>
+                      <td><span class="tag ${st[1]}">${st[0]}</span></td>
+                      <td>${rp(x.h)} / ${escHtml(u)}</td>
+                      <td>
+                        <div class="row" style="margin:0;gap:6px">
+                          <button class="btn g s" onclick="restok(${x.i})">Restok +10</button>
+                          <button class="btn danger s" onclick="hapusStok(${x.i})">Hapus</button>
+                        </div>
+                      </td>
+                    </tr>
+                  `;
+                }).join('')}
+              </table>`
+            : `<div class="empty">
+                 <h3>${STOK.length ? 'Tidak Ada Barang di Filter Ini' : 'Belum Ada Data Stok'}</h3>
+                 <p class="muted">${STOK.length
+                   ? 'Tidak ada barang dengan status tersebut saat ini.'
+                   : 'Pilih salah satu produk cepat di atas, tambahkan barang secara manual, atau tambah lewat Kasir (POS).'}</p>
+                 ${!STOK.length ? `<div class="row" style="justify-content:center;margin-top:12px"><button class="btn" onclick="openAddStock()">+ Tambah Produk / Barang</button><a class="btn g" href="kasir.html">Tambah Menu di Kasir</a></div>` : ''}
+               </div>`}
+        </div>
+        ${renderAddModal(user)}
+      `;
+    }
+
+    if (initLayout('stok', { requiresBusiness: true, featureName: 'Manajemen Stok' })) {
+      render();
+    }
+  </script>
+</body>
+</html>

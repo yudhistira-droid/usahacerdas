@@ -1,0 +1,216 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Registrasi - UsahaCerdas</title>
+  <link rel="icon" type="image/svg+xml" href="assets/logo.svg">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body class="auth-body">
+  <div class="auth-card">
+    <div class="auth-head">
+      <img class="logo" src="assets/logo.svg" alt="Logo UsahaCerdas">
+      <div>
+        <b style="display:block;color:var(--navy);font-size:18px">UsahaCerdas</b>
+        <small class="muted">Platform Pendamping Usaha</small>
+      </div>
+    </div>
+
+    <h1>Daftar Akun Baru</h1>
+    <div class="muted">Pilih jenis akun sesuai kebutuhanmu sebelum masuk ke UsahaCerdas.</div>
+
+    <div id="msg"></div>
+
+    <form class="auth-form" id="reg-form" novalidate>
+      <div class="field">
+        <label for="nama">Nama lengkap</label>
+        <input id="nama" type="text" placeholder="Contoh: Budi Santoso" autocomplete="name" required>
+      </div>
+
+      <div class="field">
+        <label>Daftar sebagai</label>
+        <div class="choice-list">
+          <label class="choice on" id="r-pemilik">
+            <input type="radio" name="role" value="pemilik" checked onchange="syncRole()">
+            <div>
+              <b style="font-size:13px;display:block">Memiliki Usaha</b>
+              <small class="muted">Kelola usaha lengkap: Dashboard, Kasir (POS), Stok, Laporan, Lokasi, Rekomendasi & Konsultasi</small>
+            </div>
+          </label>
+          <label class="choice" id="r-calon">
+            <input type="radio" name="role" value="calon" onchange="syncRole()">
+            <div>
+              <b style="font-size:13px;display:block">Belum Memiliki Usaha (Calon Pengusaha)</b>
+              <small class="muted">Akses Dashboard persiapan, Analisis Lokasi, Rekomendasi Usaha & Konsultasi</small>
+            </div>
+          </label>
+          <label class="choice" id="r-pemesan">
+            <input type="radio" name="role" value="pemesan" onchange="syncRole()">
+            <div>
+              <b style="font-size:13px;display:block">Pengguna / Pemesan</b>
+              <small class="muted">Sekedar ingin memesan produk, menu UMKM, paket usaha & konsultasi</small>
+            </div>
+          </label>
+          <label class="choice" id="r-konsultan">
+            <input type="radio" name="role" value="konsultan" onchange="syncRole()">
+            <div>
+              <b style="font-size:13px;display:block">Konsultan Bisnis / Pendamping UMKM</b>
+              <small class="muted">Kelola jadwal, layanan konsultasi, terima sesi klien, dan berikan evaluasi usaha</small>
+            </div>
+          </label>
+        </div>
+      </div>
+
+      <div id="biz-fields" style="display:flex;flex-direction:column;gap:14px">
+        <div class="field">
+          <label for="usaha">Nama usaha</label>
+          <input id="usaha" type="text" placeholder="Contoh: Kedai Kopi Nusantara">
+        </div>
+        <div class="field">
+          <label for="jenis">Jenis usaha</label>
+          <select id="jenis">
+            <option value="Kuliner / Makanan & Minuman">Kuliner / Makanan & Minuman</option>
+            <option value="Kedai Kopi / Kafe">Kedai Kopi / Kafe</option>
+            <option value="Laundry">Laundry</option>
+            <option value="Retail / Toko">Retail / Toko</option>
+            <option value="Jasa">Jasa</option>
+            <option value="Lainnya">Lainnya</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="lokasi-usaha">Lokasi / area usaha</label>
+          <select id="lokasi-usaha"></select>
+        </div>
+      </div>
+
+      <div id="konsul-fields" style="display:none;flex-direction:column;gap:14px">
+        <div class="field">
+          <label for="bidang">Bidang keahlian konsultan</label>
+          <select id="bidang">
+            <option value="Pendamping UMKM">Pendamping UMKM</option>
+            <option value="Konsultan Pemasaran">Konsultan Pemasaran</option>
+            <option value="Analis Bisnis & Keuangan">Analis Bisnis & Keuangan</option>
+            <option value="Konsultan Operasional & F&B">Konsultan Operasional & F&B</option>
+            <option value="Legalitas & Perizinan UMKM">Legalitas & Perizinan UMKM</option>
+          </select>
+        </div>
+        <div class="g2">
+          <div class="field">
+            <label for="tarif">Tarif per sesi (Rp)</label>
+            <input id="tarif" type="number" min="50000" value="150000">
+          </div>
+          <div class="field">
+            <label for="durasi">Durasi sesi (menit)</label>
+            <input id="durasi" type="number" min="30" value="60">
+          </div>
+        </div>
+      </div>
+
+      <div class="field">
+        <label for="email">Email</label>
+        <input id="email" type="email" placeholder="nama@email.com" autocomplete="email" required>
+      </div>
+      <div class="field">
+        <label for="password">Kata sandi</label>
+        <input id="password" type="password" placeholder="Minimal 6 karakter" autocomplete="new-password" required>
+      </div>
+      <div class="field">
+        <label for="confirm">Konfirmasi kata sandi</label>
+        <input id="confirm" type="password" placeholder="Ulangi kata sandi" autocomplete="new-password" required>
+      </div>
+      <button type="submit" class="btn" style="width:100%;margin-top:4px">Daftar Akun</button>
+    </form>
+
+    <div class="auth-foot">
+      Sudah punya akun? <a href="login.html">Masuk di sini</a>
+      <div style="margin-top:8px"><a href="T-awal.html">Lihat Dashboard Umum (Akses Terbatas) →</a></div>
+    </div>
+  </div>
+
+  <script src="supabase/config.js"></script>
+  <script src="supabase/client.js"></script>
+  <script src="app.js"></script>
+  <script>
+    function getSelectedRole() {
+      const checked = document.querySelector('input[name="role"]:checked');
+      return checked ? checked.value : 'pemilik';
+    }
+
+    function syncRole() {
+      const role = getSelectedRole();
+      const box = document.getElementById('biz-fields');
+      if (box) box.style.display = role === 'pemilik' ? 'flex' : 'none';
+      const kbox = document.getElementById('konsul-fields');
+      if (kbox) kbox.style.display = role === 'konsultan' ? 'flex' : 'none';
+      ['pemilik', 'calon', 'pemesan', 'konsultan'].forEach(r => {
+        const el = document.getElementById('r-' + r);
+        if (el) el.classList.toggle('on', role === r);
+      });
+    }
+
+    if (!redirectIfLoggedIn()) {
+      const msgEl = document.getElementById('msg');
+      const lokSel = document.getElementById('lokasi-usaha');
+      if (lokSel) {
+        lokSel.innerHTML = AREA_LOCATIONS.map(
+          a => `<option value="${a.id}">${escHtml(a.name)} — ${escHtml(a.province)}</option>`
+        ).join('');
+      }
+
+      function showErr(text) {
+        msgEl.innerHTML = `<div class="alert err">${escHtml(text)}</div>`;
+      }
+
+      document.getElementById('reg-form').addEventListener('submit', e => {
+        e.preventDefault();
+        const nama = document.getElementById('nama').value.trim();
+        const role = getSelectedRole();
+        const usaha = document.getElementById('usaha').value.trim();
+        const jenisUsaha = document.getElementById('jenis').value;
+        const lokasiId = document.getElementById('lokasi-usaha')?.value || 'medan-kota';
+        const bidang = document.getElementById('bidang')?.value || 'Pendamping UMKM';
+        const tarif = document.getElementById('tarif')?.value || 150000;
+        const durasi = document.getElementById('durasi')?.value || 60;
+        const email = document.getElementById('email').value.trim();
+        const password = document.getElementById('password').value;
+        const confirm = document.getElementById('confirm').value;
+
+        if (!nama) {
+          showErr('Nama lengkap wajib diisi.');
+          return;
+        }
+        if (role === 'pemilik' && !usaha) {
+          showErr('Nama usaha wajib diisi untuk akun Pemilik Usaha.');
+          return;
+        }
+        if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+          showErr('Masukkan alamat email yang valid.');
+          return;
+        }
+        if (password.length < 6) {
+          showErr('Kata sandi minimal 6 karakter.');
+          return;
+        }
+        if (password !== confirm) {
+          showErr('Konfirmasi kata sandi tidak cocok.');
+          return;
+        }
+
+        const res = registerAccount({ nama, role, usaha, jenisUsaha, lokasiId, bidang, tarif, durasi, email, password });
+        if (!res.ok) {
+          showErr(res.message);
+          return;
+        }
+
+        const loginMode = role === 'pemesan' ? 'pemesan' : role === 'konsultan' ? 'konsultan' : 'usaha';
+        location.href =
+          'login.html?registered=1&role=' +
+          encodeURIComponent(loginMode) +
+          '&email=' +
+          encodeURIComponent(res.user.email);
+      });
+    }
+  </script>
+</body>
+</html>

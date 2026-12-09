@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>UsahaCerdas - Beranda</title>
+  <link rel="icon" type="image/svg+xml" href="assets/logo.svg">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <aside>
+    <a class="brand" href="index.html">
+      <img class="logo" src="assets/logo.svg" alt="Logo UsahaCerdas">
+      <div><b>UsahaCerdas</b><small>Platform Pendamping Usaha</small></div>
+    </a>
+    <nav id="nav"></nav>
+  </aside>
+
+  <div class="wrap">
+    <header>
+      <input id="global-search" placeholder="Cari menu, produk, atau jasa...">
+      <div class="hr">
+        <a href="keranjang.html">🛒 Keranjang (<span id="cc">0</span>)</a>
+        <span>Profil</span>
+      </div>
+    </header>
+    <main id="main"></main>
+  </div>
+
+  <div id="t" class="toast"></div>
+
+  <script src="supabase/config.js"></script>
+  <script src="supabase/client.js"></script>
+  <script src="app.js"></script>
+  <script>
+    const FEAT_ALL = [
+      ['dashboard.html', '▦', 'Dashboard', ['pemilik', 'calon']],
+      ['analisis-lokasi.html', '⌖', 'Analisis Lokasi', ['pemilik', 'calon']],
+      ['rekomendasi.html', '✦', 'Rekomendasi', ['pemilik', 'calon']],
+      ['kasir.html', '▣', 'Kasir (POS)', ['pemilik']],
+      ['pesanan-masuk.html', '📥', 'Pesanan Masuk', ['pemilik']],
+      ['stok.html', '▤', 'Manajemen Stok', ['pemilik']],
+      ['laporan.html', '↗', 'Laporan', ['pemilik']],
+      ['etalase.html', '◈', 'Etalase Digital', ['pemilik', 'calon', 'pemesan']],
+      ['delivery.html', '🚚', 'Delivery', ['pemesan']],
+      ['status-pesanan.html', '📦', 'Status Pesanan', ['pemesan']],
+      ['konsultasi.html', '♡', 'Konsultasi', ['pemilik', 'calon', 'pemesan']],
+      ['keranjang.html', '🛒', 'Keranjang Pesanan', ['pemesan']]
+    ];
+
+    function cariBeranda() {
+      const role = userRole(getCurrentUser());
+      const q = (document.getElementById('hero-search')?.value || '').trim();
+      if (role === 'pemilik' || role === 'pemesan') {
+        location.href = q ? 'etalase.html?q=' + encodeURIComponent(q) : 'etalase.html';
+      } else {
+        location.href = 'analisis-lokasi.html';
+      }
+    }
+
+    function render() {
+      const user = getCurrentUser();
+      const role = userRole(user);
+
+      if (role === 'konsultan') {
+        const bookings = getConsultantBookings(user);
+        const menunggu = bookings.filter(b => b.status === 'Menunggu').length;
+        const terjadwal = bookings.filter(b => b.status === 'Terjadwal').length;
+        const selesai = bookings.filter(b => b.status === 'Selesai').length;
+        document.getElementById('main').innerHTML = `
+          <div class="hero">
+            <h1>Halo, ${escHtml(user.nama)}! Selamat datang di Portal Konsultan</h1>
+            <div class="muted">Spesialisasi: <b>${escHtml(user.bidang || 'Pendamping UMKM')}</b> • Kelola permintaan sesi, jadwal layanan, dan catatan klien UMKM.</div>
+            <div class="row">
+              <a class="btn" href="permintaan-konsultasi.html">Lihat Permintaan Sesi (${menunggu})</a>
+              <a class="btn g" href="layanan-konsultan.html">Kelola Layanan &amp; Jadwal</a>
+            </div>
+          </div>
+          <div class="g3" style="margin-bottom:20px">
+            ${stat('Menunggu konfirmasi', menunggu)}
+            ${stat('Sesi terjadwal', terjadwal)}
+            ${stat('Sesi selesai', selesai)}
+          </div>
+          <h3>Menu Khusus Konsultan</h3>
+          <div class="g3">
+            <a class="card feat" href="dashboard-konsultan.html"><i>▦</i>Dashboard Konsultan</a>
+            <a class="card feat" href="permintaan-konsultasi.html"><i>📅</i>Permintaan Konsultasi</a>
+            <a class="card feat" href="layanan-konsultan.html"><i>✦</i>Layanan &amp; Jadwal</a>
+            <a class="card feat" href="klien-konsultan.html"><i>👥</i>Daftar Klien</a>
+            <a class="card feat" href="bantuan.html"><i>?</i>Bantuan</a>
+            <a class="card feat" href="pengaturan.html"><i>⚙</i>Pengaturan</a>
+          </div>
+        `;
+        return;
+      }
+
+      const visibleFeat = FEAT_ALL.filter(([, , , roles]) => roles.includes(role));
+
+      if (role === 'pemesan') {
+        const stores = getMerchantStores().filter(s => s.items.length > 0);
+        document.getElementById('main').innerHTML = `
+          <div class="hero">
+            <h1>Halo, ${escHtml(user.nama)}! Mau pesan apa hari ini?</h1>
+            <div class="muted">Pesan langsung produk dan menu dari toko UMKM terdaftar di UsahaCerdas.</div>
+            <div class="row">
+              <input id="hero-search" style="flex:1;min-width:260px" placeholder="Cari produk UMKM atau nama toko..." onkeydown="if(event.key==='Enter')cariBeranda()">
+              <button class="btn" onclick="cariBeranda()">Cari di Etalase</button>
+              <button class="btn g" onclick="openBusinessModal()">Ingin Buka Usaha?</button>
+            </div>
+          </div>
+          <h3>Menu Pemesanan</h3>
+          <div class="g3">
+            ${visibleFeat.map(([href, ic, label]) => `<a class="card feat" href="${href}"><i>${ic}</i>${label}</a>`).join('')}
+          </div>
+          <h3>Toko UMKM Terdaftar</h3>
+          ${stores.length
+            ? `<div class="g3">
+                 ${stores.map(s => `
+                   <div class="card">
+                     <div class="store-id">
+                       <div class="store-av">${escHtml((s.toko || 'T').charAt(0).toUpperCase())}</div>
+                       <div>
+                         <b>${escHtml(s.toko)}</b>
+                         <div class="muted" style="font-size:12px">${escHtml(s.jenis)} • 📍 ${escHtml(s.location.name)} (${s.distanceKm} km)</div>
+                       </div>
+                     </div>
+                     <div style="margin-top:10px">
+                       <span class="tag ${s.canDelivery ? 'live' : 'r'}">${s.canDelivery ? '✓ Bisa Delivery' : '✕ Terlalu Jauh (>15 km)'}</span>
+                     </div>
+                     <div class="row" style="justify-content:space-between;margin-top:14px">
+                       <span class="muted" style="font-size:12px">Mulai ${rp(Math.min(...s.items.map(i => i.p)))}</span>
+                       <a class="btn s" href="etalase.html?toko=${encodeURIComponent(s.toko)}">Lihat Toko →</a>
+                     </div>
+                   </div>
+                 `).join('')}
+               </div>`
+            : `<div class="card empty">
+                 <div class="muted">Belum ada toko UMKM yang menambahkan produk. Cek kembali di Etalase Digital atau pesan layanan di Konsultasi.</div>
+               </div>`}
+        `;
+        return;
+      }
+
+      const hasBiz = role === 'pemilik';
+      document.getElementById('main').innerHTML = `
+        <div class="hero">
+          <h1>Halo, ${escHtml(user.nama)}! ${hasBiz ? 'Kelola ' + escHtml(user.usaha) + ' dengan cerdas' : 'Siap memulai usaha pertamamu?'}</h1>
+          <div class="muted">${hasBiz
+            ? 'Analisis lokasi • Rekomendasi usaha • Kasir (POS) • Manajemen Stok • Laporan • Konsultasi'
+            : 'Dashboard • Analisis lokasi • Rekomendasi usaha • Konsultasi'}</div>
+          <div class="row">
+            <input id="hero-search" style="flex:1;min-width:260px" placeholder="${hasBiz ? 'Cari layanan, lokasi, atau kebutuhan bisnis...' : 'Cari lokasi potensial atau layanan konsultasi...'}" onkeydown="if(event.key==='Enter')cariBeranda()">
+            <button class="btn" onclick="cariBeranda()">${hasBiz ? 'Cari' : 'Mulai Analisis'}</button>
+            ${!hasBiz ? `<button class="btn g" onclick="openBusinessModal()">+ Saya Sudah Punya Usaha</button>` : ''}
+          </div>
+        </div>
+        <h3>Fitur utama</h3>
+        <div class="${hasBiz ? 'g4' : 'g2'}">
+          ${visibleFeat.map(([href, ic, label]) => `<a class="card feat" href="${href}"><i>${ic}</i>${label}</a>`).join('')}
+        </div>
+        <h3>${hasBiz ? 'Paket populer' : 'Layanan untuk calon pengusaha'}</h3>
+        <div class="g2">
+          ${hasBiz
+            ? pkg('Paket Analisis Lokasi', 'Survei + rekomendasi', 199000) + pkg('Aplikasi Kasir Pro', 'POS + stok + laporan', 149000)
+            : pkg('Paket Analisis Lokasi', 'Survei lokasi + rekomendasi peluang usaha', 199000) + pkg('Konsultasi Pemula', 'Sesi 60 menit bersama Pendamping UMKM', 150000)}
+        </div>
+      `;
+    }
+
+    if (initLayout('home', { guestRedirect: 'T-awal.html' })) {
+      render();
+    }
+  </script>
+</body>
+</html>

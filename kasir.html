@@ -1,0 +1,404 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Kasir (POS) - UsahaCerdas</title>
+  <link rel="icon" type="image/svg+xml" href="assets/logo.svg">
+  <link rel="stylesheet" href="style.css?v=20261209">
+</head>
+<body>
+  <aside>
+    <a class="brand" href="index.html">
+      <img class="logo" src="assets/logo.svg" alt="Logo UsahaCerdas">
+      <div><b>UsahaCerdas</b><small>Platform Pendamping Usaha</small></div>
+    </a>
+    <nav id="nav"></nav>
+  </aside>
+
+  <div class="wrap">
+    <header>
+      <input id="global-search" placeholder="Cari menu, produk, atau jasa...">
+      <div class="hr">
+        <a href="keranjang.html">🛒 Keranjang (<span id="cc">0</span>)</a>
+        <span>Profil</span>
+      </div>
+    </header>
+    <main id="main"></main>
+  </div>
+
+  <div id="t" class="toast"></div>
+
+  <script src="supabase/config.js"></script>
+  <script src="supabase/client.js"></script>
+  <script src="app.js?v=20261209"></script>
+  <script>
+    let tx = [];
+    let pay = 'Tunai';
+    let uang = 0;
+    let catFilter = 'Semua';
+    let modalOpen = false;
+    let editIdx = null;
+    let selectedImg = '';
+
+    const totTx = () => tx.reduce((a, b) => a + b.p * b.q, 0);
+
+    function makeSku(name) {
+      const code = (name || 'MN')
+        .replace(/[^a-zA-Z0-9 ]/g, '')
+        .split(/\s+/)
+        .filter(Boolean)
+        .map(w => w[0])
+        .join('')
+        .toUpperCase()
+        .slice(0, 3) || 'MN';
+      return code + '-' + String(state.stok.length + 1).padStart(2, '0');
+    }
+
+    function openMenuModal(idx) {
+      editIdx = typeof idx === 'number' ? idx : null;
+      const editing = editIdx !== null ? state.menu[editIdx] : null;
+      selectedImg = editing ? getMenuImage(editing) : '';
+      modalOpen = true;
+      render();
+    }
+
+    function pickMenuImg(src) {
+      selectedImg = selectedImg === src ? '' : src;
+      const inp = document.getElementById('m-img');
+      if (inp) inp.value = selectedImg;
+      document.querySelectorAll('.img-pick').forEach(btn => {
+        btn.classList.toggle('on', btn.dataset.src === selectedImg);
+      });
+    }
+
+    function onUploadMenuImg(input) {
+      const file = input.files && input.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        selectedImg = String(reader.result || '');
+        const inp = document.getElementById('m-img');
+        if (inp) inp.value = selectedImg;
+        toast('Foto menu berhasil dimuat');
+      };
+      reader.readAsDataURL(file);
+    }
+
+    function closeMenuModal() {
+      modalOpen = false;
+      editIdx = null;
+      selectedImg = '';
+      render();
+    }
+
+    function saveMenuForm(e) {
+      e.preventDefault();
+      const nama = document.getElementById('m-nama').value.trim();
+      const kat = document.getElementById('m-kat').value;
+      const unit = document.getElementById('m-unit')?.value || 'unit';
+      const img = (document.getElementById('m-img')?.value || selectedImg || '').trim();
+      const harga = Math.round(+document.getElementById('m-harga').value || 0);
+      const stokVal = Math.max(0, Math.round(+document.getElementById('m-stok').value || 0));
+      const minVal = Math.max(1, Math.round(+document.getElementById('m-min').value || 5));
+
+      if (!nama) {
+        document.getElementById('m-err').innerHTML = '<div class="alert err">Nama menu wajib diisi.</div>';
+        return;
+      }
+      if (harga <= 0) {
+        document.getElementById('m-err').innerHTML = '<div class="alert err">Harga menu harus lebih dari 0.</div>';
+        return;
+      }
+
+      if (editIdx !== null && state.menu[editIdx]) {
+        const old = state.menu[editIdx];
+        old.n = nama;
+        old.c = kat;
+        old.p = harga;
+        old.u = unit;
+        old.img = img;
+        const stItem = state.stok.find(s => s.menuId === old.id);
+        if (stItem) {
+          stItem.n = nama;
+          stItem.c = kat;
+          stItem.h = harga;
+          stItem.u = unit;
+          stItem.s = stokVal;
+          stItem.m = minVal;
+        }
+        toast('Menu "' + nama + '" diperbarui');
+      } else {
+        const id = 'mn-' + Date.now() + '-' + Math.floor(Math.random() * 1000);
+        state.menu.push({ id, n: nama, c: kat, p: harga, u: unit, img });
+        state.stok.push({
+          id: 'st-' + Date.now(),
+          menuId: id,
+          n: nama,
+          k: makeSku(nama),
+          c: kat,
+          u: unit,
+          s: stokVal,
+          m: minVal,
+          h: harga
+        });
+        toast('Menu "' + nama + '" ditambahkan ke kasir & stok');
+      }
+
+      saveState(state);
+      closeMenuModal();
+    }
+
+    function deleteMenu(idx) {
+      const item = state.menu[idx];
+      if (!item) return;
+      state.menu.splice(idx, 1);
+      state.stok = state.stok.filter(s => s.menuId !== item.id);
+      tx = tx.filter(x => x.id !== item.id);
+      saveState(state);
+      toast('Menu "' + item.n + '" dihapus');
+      render();
+    }
+
+    function addT(idx) {
+      const item = state.menu[idx];
+      if (!item) return;
+      const stItem = state.stok.find(s => s.menuId === item.id);
+      const curInTx = tx.find(x => x.id === item.id);
+      const nextQty = (curInTx ? curInTx.q : 0) + 1;
+      if (stItem && stItem.s < nextQty) {
+        toast('Stok ' + item.n + ' tidak mencukupi (tersisa ' + stItem.s + ')');
+        return;
+      }
+      if (curInTx) curInTx.q++;
+      else tx.push({ id: item.id, n: item.n, p: item.p, q: 1 });
+      render();
+    }
+
+    function qT(i, d) {
+      const target = tx[i];
+      if (!target) return;
+      if (d > 0) {
+        const stItem = state.stok.find(s => s.menuId === target.id);
+        if (stItem && stItem.s < target.q + d) {
+          toast('Stok ' + target.n + ' tidak mencukupi');
+          return;
+        }
+      }
+      target.q += d;
+      if (target.q <= 0) tx.splice(i, 1);
+      render();
+    }
+
+    function setUang(v) {
+      uang = +v || 0;
+      const el = document.getElementById('kem');
+      if (el) el.textContent = rp(Math.max(0, uang - totTx()));
+    }
+
+    function bayar() {
+      const t = totTx();
+      if (!t) return;
+      if (pay === 'Tunai' && uang > 0 && uang < t) {
+        toast('Uang diterima kurang dari total pembayaran');
+        return;
+      }
+
+      tx.forEach(item => {
+        const stItem = state.stok.find(s => s.menuId === item.id);
+        if (stItem) {
+          stItem.s = Math.max(0, stItem.s - item.q);
+        }
+      });
+
+      state.trx++;
+      state.omzet += t;
+      state.history.push({
+        id: 'TX-' + Date.now(),
+        date: new Date().toISOString(),
+        pay,
+        total: t,
+        items: tx.map(x => ({ id: x.id, n: x.n, p: x.p, q: x.q }))
+      });
+
+      saveState(state);
+      tx = [];
+      uang = 0;
+      toast('Transaksi tercatat: ' + rp(t));
+      render();
+    }
+
+    function renderModal() {
+      if (!modalOpen) return '';
+      const editing = editIdx !== null ? state.menu[editIdx] : null;
+      const stItem = editing ? state.stok.find(s => s.menuId === editing.id) : null;
+      const cats = ['Minuman', 'Makanan', 'Layanan / Jasa', 'Jasa', 'Produk', 'Lainnya'];
+      const units = ['unit', 'kg', 'liter', 'pcs', 'porsi', 'pack', 'botol', 'paket', 'sesi'];
+      const curCat = editing ? editing.c : 'Makanan';
+      const curUnit = (editing && editing.u) || (stItem && stItem.u) || 'unit';
+
+      return `
+        <div class="modal" onclick="if(event.target===this)closeMenuModal()">
+          <div class="card mbox">
+            <div class="row" style="justify-content:space-between;margin:0">
+              <b style="font-size:18px">${editing ? 'Edit Menu' : 'Tambah Menu Usaha'}</b>
+              <button class="btn g s" onclick="closeMenuModal()">✕ Tutup</button>
+            </div>
+            <div id="m-err"></div>
+            <form class="auth-form" onsubmit="saveMenuForm(event)" novalidate>
+              <div class="field">
+                <label for="m-nama">Nama menu / layanan</label>
+                <input id="m-nama" type="text" placeholder="Contoh: Nasi Goreng Spesial / Laundry Per Kilo" value="${escHtml(editing ? editing.n : '')}" required>
+              </div>
+              <div class="g3">
+                <div class="field">
+                  <label for="m-kat">Kategori</label>
+                  <select id="m-kat">
+                    ${cats.map(c => `<option value="${c}" ${curCat === c ? 'selected' : ''}>${c}</option>`).join('')}
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="m-unit">Satuan</label>
+                  <select id="m-unit">
+                    ${units.map(u => `<option value="${u}" ${curUnit === u ? 'selected' : ''}>${u}</option>`).join('')}
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="m-harga">Harga jual (Rp)</label>
+                  <input id="m-harga" type="number" min="100" placeholder="15000" value="${editing ? editing.p : ''}" required>
+                </div>
+              </div>
+              <div class="g2">
+                <div class="field">
+                  <label for="m-stok">Jumlah stok awal</label>
+                  <input id="m-stok" type="number" min="0" value="${stItem ? stItem.s : 20}">
+                </div>
+                <div class="field">
+                  <label for="m-min">Batas stok menipis</label>
+                  <input id="m-min" type="number" min="1" value="${stItem ? stItem.m : 5}">
+                </div>
+              </div>
+              <div class="field">
+                <label>Pilih foto menu (opsional)</label>
+                <div class="img-picks">
+                  ${MENU_IMAGE_GALLERY.map(g => `
+                    <button type="button" class="img-pick ${selectedImg === g.src ? 'on' : ''}" data-src="${g.src}" onclick="pickMenuImg('${g.src}')">
+                      <img src="${g.src}" alt="${escHtml(g.label)}">
+                      <span>${escHtml(g.label)}</span>
+                    </button>
+                  `).join('')}
+                </div>
+                <input id="m-img" type="hidden" value="${escHtml(selectedImg)}">
+                <input type="file" accept="image/*" onchange="onUploadMenuImg(this)" style="margin-top:6px;padding:6px;font-size:12px">
+              </div>
+              <div class="row" style="justify-content:flex-end;margin-top:6px">
+                <button type="button" class="btn g s" onclick="closeMenuModal()">Batal</button>
+                <button type="submit" class="btn s">${editing ? 'Simpan Perubahan' : 'Tambahkan Menu'}</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      `;
+    }
+
+    function render() {
+      const user = getCurrentUser();
+      const cats = ['Semua', ...Array.from(new Set(state.menu.map(m => m.c)))];
+      if (!cats.includes(catFilter)) catFilter = 'Semua';
+
+      const visibleMenu = state.menu
+        .map((m, idx) => ({ ...m, idx }))
+        .filter(m => catFilter === 'Semua' || m.c === catFilter);
+
+      document.getElementById('main').innerHTML = `
+        <div class="row" style="justify-content:space-between;margin:0">
+          <div>
+            <h1 class="pg">Kasir (POS)</h1>
+            <div class="muted">Catat transaksi langsung berdasarkan menu usaha <b>${escHtml(user.usaha)}</b>.</div>
+          </div>
+          <button class="btn" onclick="openMenuModal()">+ Tambah Menu</button>
+        </div>
+
+        <div class="g2c" style="margin-top:18px">
+          <div class="card">
+            <div class="row" style="justify-content:space-between;margin:0 0 12px">
+              <b>Menu Usaha Kamu</b>
+              <span class="muted">${state.menu.length} menu</span>
+            </div>
+            ${cats.length > 2 ? `
+              <div class="tabs" style="margin:0 0 14px">
+                ${cats.map(c => `<button class="${catFilter === c ? 'on' : ''}" onclick="catFilter='${c}';render()">${escHtml(c)}</button>`).join('')}
+              </div>
+            ` : ''}
+            ${visibleMenu.length
+              ? `<div class="g3">
+                  ${visibleMenu.map(m => {
+                    const st = state.stok.find(s => s.menuId === m.id);
+                    const u = m.u || (st && st.u) || '';
+                    const unitLbl = u && u !== 'unit' ? ' / ' + u : '';
+                    const imgSrc = getMenuImage(m);
+                    const stokText = st ? (st.s === 0 ? '<span class="tag r">Habis</span>' : `<span class="muted" style="font-size:12px">Stok: ${st.s} ${escHtml(u || 'unit')}</span>`) : '';
+                    return `
+                      <div class="card" style="padding:14px">
+                        ${imgSrc ? `<img class="menu-thumb" src="${escHtml(imgSrc)}" alt="${escHtml(m.n)}" style="margin-bottom:8px">` : ''}
+                        <div class="row" style="justify-content:space-between;margin:0">
+                          <span class="muted" style="font-size:12px">${escHtml(m.c)}</span>
+                          ${stokText}
+                        </div>
+                        <b style="display:block;margin-top:4px">${escHtml(m.n)}</b>
+                        <div class="row" style="justify-content:space-between;margin-top:10px">
+                          <span class="price">${rp(m.p)}${escHtml(unitLbl)}</span>
+                          <button class="btn s" ${st && st.s === 0 ? 'disabled' : ''} onclick="addT(${m.idx})">+ Tambah</button>
+                        </div>
+                        <div class="row" style="margin-top:10px;gap:6px">
+                          <button class="btn g s" style="flex:1" onclick="openMenuModal(${m.idx})">Edit</button>
+                          <button class="btn danger s" onclick="deleteMenu(${m.idx})">Hapus</button>
+                        </div>
+                      </div>
+                    `;
+                  }).join('')}
+                </div>`
+              : `<div class="empty">
+                   <h3>Belum Ada Menu Usaha</h3>
+                   <p class="muted">Tambahkan daftar menu atau layanan milik <b>${escHtml(user.usaha)}</b> agar bisa digunakan di Kasir (POS).</p>
+                   <button class="btn" style="margin-top:8px" onclick="openMenuModal()">+ Tambah Menu Pertama</button>
+                 </div>`}
+          </div>
+
+          <div class="card">
+            <b>Transaksi Saat Ini</b>
+            ${tx.length
+              ? tx.map((x, i) => `
+                  <div class="item">
+                    <div><b>${escHtml(x.n)}</b><div class="muted">${rp(x.p)}</div></div>
+                    <div class="qty">
+                      <button onclick="qT(${i},-1)">−</button>${x.q}<button onclick="qT(${i},1)">+</button>
+                    </div>
+                  </div>
+                `).join('')
+              : '<p class="muted">Pilih menu untuk memulai transaksi.</p>'}
+            <div class="item"><b>Total</b><b class="price">${rp(totTx())}</b></div>
+            <div class="tabs" style="margin:12px 0">
+              <button class="${pay === 'Tunai' ? 'on' : ''}" onclick="pay='Tunai';render()">Tunai</button>
+              <button class="${pay === 'QRIS' ? 'on' : ''}" onclick="pay='QRIS';render()">QRIS</button>
+              <button class="${pay === 'E-Wallet / M-Banking' ? 'on' : ''}" onclick="pay='E-Wallet / M-Banking';render()">E-Wallet / M-Banking</button>
+            </div>
+            ${pay === 'Tunai'
+              ? `<input type="number" style="width:100%" placeholder="Uang diterima" value="${uang || ''}" oninput="setUang(this.value)">
+                 <div class="item"><span class="muted">Kembalian</span><b id="kem">${rp(Math.max(0, uang - totTx()))}</b></div>`
+              : pay === 'QRIS'
+                ? '<p class="muted">Tampilkan QRIS toko kepada pelanggan untuk dipindai.</p>'
+                : '<p class="muted">Konfirmasi transfer via GoPay, OVO, DANA, ShopeePay, atau M-Banking (BCA/BRI/Mandiri/BNI).</p>'}
+            <button class="btn" style="width:100%;margin-top:12px" ${tx.length ? '' : 'disabled'} onclick="bayar()">Konfirmasi Pembayaran</button>
+          </div>
+        </div>
+        ${renderModal()}
+      `;
+    }
+
+    if (initLayout('pos', { requiresBusiness: true, featureName: 'Kasir (POS)' })) {
+      render();
+    }
+  </script>
+</body>
+</html>

@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Konsultasi Bisnis - UsahaCerdas</title>
+  <link rel="icon" type="image/svg+xml" href="assets/logo.svg">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <aside>
+    <a class="brand" href="index.html">
+      <img class="logo" src="assets/logo.svg" alt="Logo UsahaCerdas">
+      <div><b>UsahaCerdas</b><small>Platform Pendamping Usaha</small></div>
+    </a>
+    <nav id="nav"></nav>
+  </aside>
+
+  <div class="wrap">
+    <header>
+      <input id="global-search" placeholder="Cari menu, produk, atau jasa...">
+      <div class="hr">
+        <a href="keranjang.html">🛒 Keranjang (<span id="cc">0</span>)</a>
+        <span>Profil</span>
+      </div>
+    </header>
+    <main id="main"></main>
+  </div>
+
+  <div id="t" class="toast"></div>
+
+  <script src="app.js"></script>
+  <script>
+    const KONSUL_DEFAULT = [
+      ['Konsultasi Pemula', 'Pendamping UMKM', 60, 150000],
+      ['Strategi Pemasaran', 'Konsultan Pemasaran', 90, 250000],
+      ['Evaluasi Bisnis', 'Analis Bisnis', 60, 200000]
+    ];
+
+    let bookingTarget = null;
+
+    function openBookModal(idx) {
+      const srvs = getAllConsultantServices();
+      bookingTarget = srvs[idx] || null;
+      render();
+    }
+
+    function closeBookModal() {
+      bookingTarget = null;
+      render();
+    }
+
+    function submitBooking(e) {
+      e.preventDefault();
+      if (!bookingTarget) return;
+      const user = getCurrentUser();
+      const schedule = document.getElementById('bk-sched').value.trim();
+      const topic = document.getElementById('bk-topic').value.trim();
+      if (!topic) {
+        document.getElementById('bk-err').innerHTML = '<div class="alert err">Tuliskan topik atau pertanyaan konsultasi kamu.</div>';
+        return;
+      }
+
+      const list = getAllConsultations();
+      list.push({
+        id: 'KSL-' + (1000 + Math.floor(Math.random() * 9000)),
+        createdAt: new Date().toISOString(),
+        consultantEmail: bookingTarget.consultantEmail,
+        consultantName: bookingTarget.consultantName,
+        serviceId: bookingTarget.id,
+        serviceTitle: bookingTarget.title,
+        bidang: bookingTarget.bidang,
+        durasi: bookingTarget.durasi,
+        tarif: bookingTarget.tarif,
+        clientEmail: user.email.toLowerCase(),
+        clientName: user.nama,
+        clientUsaha: user.usaha || roleLabel(userRole(user)),
+        schedule: schedule || 'Sesuai jadwal konsultan',
+        topic,
+        status: 'Menunggu',
+        meetLink: '',
+        notes: ''
+      });
+      saveAllConsultations(list);
+      toast('Permintaan sesi dikirim ke ' + bookingTarget.consultantName);
+      closeBookModal();
+    }
+
+    function badgeCls(st) {
+      if (st === 'Selesai') return 'live';
+      if (st === 'Ditolak') return 'r';
+      if (st === 'Menunggu') return 'w';
+      return '';
+    }
+
+    function render() {
+      const consultantServices = getAllConsultantServices();
+      const myBookings = [...getClientBookings()].reverse();
+
+      document.getElementById('main').innerHTML = `
+        <h1 class="pg">Konsultasi Bisnis</h1>
+        <div class="muted">Pilih pendamping atau konsultan terdaftar untuk menjadwalkan sesi konsultasi usaha secara online.</div>
+
+        ${consultantServices.length ? `
+          <h3>Konsultan Terdaftar (${consultantServices.length} layanan)</h3>
+          <div class="g3">
+            ${consultantServices.map((s, idx) => `
+              <div class="card">
+                <span class="tag">${escHtml(s.bidang)}</span>
+                <h3 style="font-size:16px;margin:12px 0 4px">${escHtml(s.title)}</h3>
+                <div class="muted" style="font-size:13px">Konsultan: <b>${escHtml(s.consultantName)}</b></div>
+                <div class="muted" style="font-size:12px;margin-top:4px">⏱ ${s.durasi} menit • 📅 ${escHtml(s.jadwal)}</div>
+                <div class="row" style="justify-content:space-between;margin-top:14px">
+                  <span class="price">${rp(s.tarif)}</span>
+                  <button class="btn s" onclick="openBookModal(${idx})">Jadwalkan Sesi</button>
+                </div>
+              </div>
+            `).join('')}
+          </div>
+        ` : ''}
+
+        <h3>Paket Konsultasi UsahaCerdas</h3>
+        <div class="g3">
+          ${KONSUL_DEFAULT.map(([n, p, d, h]) => `
+            <div class="card">
+              <span class="tag">${p}</span>
+              <h3 style="font-size:16px;margin:12px 0 4px">${n}</h3>
+              <div class="muted">Durasi: ${d} menit • Online</div>
+              <div class="row" style="justify-content:space-between;margin-top:14px">
+                <span class="price">${rp(h)}</span>
+                <button class="btn s" onclick="addCart('${n.replace(/'/g, "\\'")}',${h},'Layanan Konsultasi')">+ Keranjang</button>
+              </div>
+            </div>
+          `).join('')}
+        </div>
+
+        ${myBookings.length ? `
+          <h3>Status &amp; Riwayat Konsultasi Saya (${myBookings.length})</h3>
+          ${myBookings.map(b => `
+            <div class="card" style="margin-bottom:12px">
+              <div class="row" style="justify-content:space-between;margin:0">
+                <div>
+                  <b>${escHtml(b.serviceTitle)}</b>
+                  <div class="muted" style="font-size:12px">${escHtml(b.id)} • Konsultan: <b>${escHtml(b.consultantName)}</b> • Jadwal: ${escHtml(b.schedule)}</div>
+                </div>
+                <span class="tag ${badgeCls(b.status)}">${escHtml(b.status)}</span>
+              </div>
+              <div class="muted" style="font-size:13px;margin-top:8px">Topik: ${escHtml(b.topic)}</div>
+              ${b.meetLink && b.status === 'Terjadwal' ? `<div class="alert info" style="margin-top:8px">Link sesi online: <a href="${escHtml(b.meetLink)}" target="_blank" rel="noopener" style="color:var(--blue);font-weight:600;text-decoration:underline">${escHtml(b.meetLink)}</a></div>` : ''}
+              ${b.notes ? `<div class="alert ok" style="margin-top:8px"><b>Catatan &amp; Rekomendasi Konsultan:</b> ${escHtml(b.notes)}</div>` : ''}
+            </div>
+          `).join('')}
+        ` : ''}
+
+        ${bookingTarget ? `
+          <div class="modal" onclick="if(event.target===this)closeBookModal()">
+            <div class="card mbox">
+              <div class="row" style="justify-content:space-between;margin:0">
+                <b style="font-size:18px">Jadwalkan Sesi Konsultasi</b>
+                <button class="btn g s" onclick="closeBookModal()">✕ Tutup</button>
+              </div>
+              <div class="muted" style="margin-top:6px">
+                <b>${escHtml(bookingTarget.title)}</b> bersama <b>${escHtml(bookingTarget.consultantName)}</b> (${bookingTarget.durasi} menit • ${rp(bookingTarget.tarif)})
+              </div>
+              <div id="bk-err"></div>
+              <form class="auth-form" onsubmit="submitBooking(event)" novalidate>
+                <div class="field">
+                  <label for="bk-sched">Usulan tanggal &amp; jam sesi</label>
+                  <input id="bk-sched" type="text" placeholder="Contoh: Besok, 14.00 WIB" value="Besok, 10.00 WIB">
+                </div>
+                <div class="field">
+                  <label for="bk-topic">Topik / permasalahan usaha yang ingin dibahas</label>
+                  <textarea id="bk-topic" rows="3" style="font:inherit;padding:10px 14px;border:1px solid var(--line);border-radius:8px;width:100%" placeholder="Contoh: Strategi menaikkan omzet kedai kopi & penentuan harga menu..." required></textarea>
+                </div>
+                <div class="row" style="justify-content:flex-end;margin-top:6px">
+                  <button type="button" class="btn g s" onclick="closeBookModal()">Batal</button>
+                  <button type="submit" class="btn s">Kirim Permintaan Sesi</button>
+                </div>
+              </form>
+            </div>
+          </div>
+        ` : ''}
+      `;
+    }
+
+    if (initLayout('konsul', { allowedRoles: ['pemilik', 'calon', 'pemesan'], featureName: 'Konsultasi' })) {
+      render();
+      window.addEventListener('storage', e => {
+        if (e.key === CONSULTATIONS_KEY) render();
+      });
+    }
+  </script>
+</body>
+</html>

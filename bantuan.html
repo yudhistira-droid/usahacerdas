@@ -1,0 +1,371 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Bantuan & Aktivitas - UsahaCerdas</title>
+  <link rel="icon" type="image/svg+xml" href="assets/logo.svg">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <aside>
+    <a class="brand" href="index.html">
+      <img class="logo" src="assets/logo.svg" alt="Logo UsahaCerdas">
+      <div><b>UsahaCerdas</b><small>Platform Pendamping Usaha</small></div>
+    </a>
+    <nav id="nav"></nav>
+  </aside>
+
+  <div class="wrap">
+    <header>
+      <input id="global-search" placeholder="Cari menu, produk, atau jasa...">
+      <div class="hr">
+        <a href="keranjang.html">🛒 Keranjang (<span id="cc">0</span>)</a>
+        <span>Profil</span>
+      </div>
+    </header>
+    <main id="main"></main>
+  </div>
+
+  <div id="t" class="toast"></div>
+
+  <script src="supabase/config.js"></script>
+  <script src="supabase/client.js"></script>
+  <script src="app.js"></script>
+  <script>
+    const BUSINESS_GUIDES = [
+      {
+        id: 'mulai-usaha',
+        ic: '▤',
+        kat: 'Panduan Usaha',
+        title: 'Panduan Memulai Usaha',
+        desc: 'Checklist validasi ide, target pasar, dan modal awal.',
+        meta: 'Panduan • 8 menit',
+        type: 'guide',
+        points: [
+          'Gunakan fitur Analisis Lokasi untuk memilih titik strategis di Sumatera Utara, Aceh, Sumatera Barat, atau Riau.',
+          'Buka menu Rekomendasi untuk melihat skor peluang berdasarkan pesaing nyata di radius 500 m – 2 km.',
+          'Hitung estimasi modal awal, bahan baku, dan harga jual agar margin tetap sehat sejak bulan pertama.',
+          'Mulai dari 3–6 produk inti yang paling diminati pasar sebelum memperluas variasi menu.'
+        ],
+        cta: { label: 'Buka Analisis Lokasi →', href: 'analisis-lokasi.html' }
+      },
+      {
+        id: 'webinar-umkm',
+        ic: '◷',
+        kat: 'Jadwal & Aktivitas',
+        title: 'Jadwal Webinar UMKM',
+        desc: 'Belajar pemasaran digital bersama praktisi.',
+        meta: 'Aktivitas • 14 Nov 2026',
+        type: 'activity',
+        points: [
+          'Topik: Optimasi Etalase Digital & Layanan Delivery UMKM agar Orderan Meningkat.',
+          'Waktu: Sabtu, 14 November 2026 pukul 10.00 – 11.30 WIB (Online via Zoom).',
+          'Narasumber: Praktisi Pemasaran UMKM & Konsultan Operasional UsahaCerdas.',
+          'Gratis untuk seluruh akun terdaftar di UsahaCerdas.'
+        ],
+        cta: null
+      },
+      {
+        id: 'evaluasi-kinerja',
+        ic: '✓',
+        kat: 'Evaluasi Bisnis',
+        title: 'Evaluasi Kinerja Usaha',
+        desc: 'Checklist untuk meninjau omzet dan biaya.',
+        meta: 'Template • 10 menit',
+        type: 'guide',
+        points: [
+          'Catat seluruh transaksi harian melalui Kasir (POS) dan proses pesanan masuk agar omzet tercatat akurat.',
+          'Periksa tab Laporan Mingguan & Bulanan untuk menemukan menu terlaris dan hari paling ramai.',
+          'Pantau barang berstatus Menipis/Habis di Manajemen Stok agar tidak kehilangan penjualan.',
+          'Bandingkan total omzet dengan biaya bahan baku untuk memastikan laba bersih bertumbuh.'
+        ],
+        cta: { label: 'Buka Laporan Pendapatan →', href: 'laporan.html' }
+      },
+      {
+        id: 'strategi-digital',
+        ic: '↗',
+        kat: 'Strategi Pemasaran',
+        title: 'Strategi Pemasaran Digital',
+        desc: 'Langkah membangun promosi online.',
+        meta: 'Panduan • 12 menit',
+        type: 'guide',
+        points: [
+          'Lengkapi daftar menu, harga, dan satuan (mis. per porsi atau per kg) agar tampil rapi di Etalase Digital.',
+          'Pastikan lokasi toko akurat supaya pelanggan dalam radius 15 km bisa langsung memesan delivery.',
+          'Proses pesanan masuk dengan cepat agar status di akun pelanggan segera berubah ke Diproses dan Dikirim.',
+          'Gunakan promo paket hemat untuk pelanggan yang memesan ulang (repeat order).'
+        ],
+        cta: { label: 'Buka Etalase Digital →', href: 'etalase.html' }
+      },
+      {
+        id: 'panduan-operasional',
+        ic: '▣',
+        kat: 'Panduan Usaha',
+        title: 'Panduan Kasir, Stok & Pesanan Delivery',
+        desc: 'Cara mengelola transaksi langsung dan pesanan pelanggan dalam satu alur.',
+        meta: 'Panduan • 6 menit',
+        type: 'guide',
+        points: [
+          'Tambahkan produk melalui Kasir (POS) atau pilihan produk cepat di Manajemen Stok (termasuk Laundry per kilo).',
+          'Setiap pembayaran di Kasir maupun penerimaan pesanan delivery otomatis mengurangi stok dan menambah omzet.',
+          'Pantau badge angka pada menu Pesanan Masuk agar pesanan pelanggan segera ditindaklanjuti.'
+        ],
+        cta: { label: 'Buka Kasir (POS) →', href: 'kasir.html' }
+      }
+    ];
+
+    const CUSTOMER_GUIDES = [
+      {
+        id: 'cara-pesan',
+        ic: '◈',
+        kat: 'Cara Pemesanan',
+        title: 'Cara Memesan Menu UMKM',
+        desc: 'Langkah memilih toko UMKM, memasukkan ke keranjang, hingga checkout.',
+        meta: 'Panduan • 4 menit',
+        type: 'guide',
+        points: [
+          'Buka menu Etalase Digital untuk melihat semua toko UMKM yang sudah terdaftar.',
+          'Gunakan filter nama toko atau kolom pencarian untuk menemukan produk/menu yang diinginkan.',
+          'Klik "+ Keranjang" pada produk pilihan, lalu buka menu Keranjang untuk memilih metode pengiriman dan menyelesaikan pembayaran.'
+        ],
+        cta: { label: 'Buka Etalase Digital →', href: 'etalase.html' }
+      },
+      {
+        id: 'ketentuan-delivery',
+        ic: '🚚',
+        kat: 'Delivery & Jarak',
+        title: 'Ketentuan Delivery & Batas Jarak 15 km',
+        desc: 'Penjelasan jangkauan kurir instan, kurir reguler, dan opsi ambil di toko.',
+        meta: 'Panduan • 5 menit',
+        type: 'guide',
+        points: [
+          'Layanan Kurir Instan (Rp10.000) dan Kurir Reguler (Rp6.000) tersedia untuk toko dengan jarak maksimal 15 km dari lokasimu.',
+          'Atur area lokasimu atau gunakan tombol GPS di halaman Delivery maupun Etalase agar perhitungan jarak akurat.',
+          'Jika lokasi toko melebihi 15 km, layanan kurir otomatis dinonaktifkan dan kamu tetap dapat memilih Ambil di Toko (Pick-up, Gratis).'
+        ],
+        cta: { label: 'Buka Pengaturan Delivery →', href: 'delivery.html' }
+      },
+      {
+        id: 'lacak-status',
+        ic: '📦',
+        kat: 'Pembayaran & Status',
+        title: 'Cara Melacak Status Pesanan',
+        desc: 'Memantau tahap Menunggu, Diproses Toko, Diantar Kurir, hingga Selesai.',
+        meta: 'Panduan • 3 menit',
+        type: 'guide',
+        points: [
+          'Setelah checkout, pesanan berstatus "Menunggu" hingga pemilik toko menerima pesananmu.',
+          'Saat toko memproses dan menyerahkan ke kurir, status di halaman Status Pesanan dan Delivery akan diperbarui otomatis.',
+          'Tekan "Konfirmasi Pesanan Diterima" setelah pesanan sampai di tanganmu.'
+        ],
+        cta: { label: 'Lihat Status Pesanan →', href: 'status-pesanan.html' }
+      },
+      {
+        id: 'buka-usaha-baru',
+        ic: '✦',
+        kat: 'Bantuan Akun',
+        title: 'Ingin Membuka Usaha Sendiri di UsahaCerdas?',
+        desc: 'Cara mendaftarkan usaha dari akun pemesan agar mendapat fitur UMKM lengkap.',
+        meta: 'Bantuan • 3 menit',
+        type: 'guide',
+        points: [
+          'Kamu bisa kapan saja mengaktifkan akun Pemilik Usaha melalui menu Pengaturan atau tombol "Ingin Buka Usaha?" di Beranda.',
+          'Setelah mendaftarkan nama, jenis, dan lokasi usaha, fitur Dashboard, Analisis Lokasi, Kasir (POS), Manajemen Stok, dan Laporan langsung aktif.'
+        ],
+        cta: { label: 'Buka Pengaturan Akun →', href: 'pengaturan.html' }
+      }
+    ];
+
+    const CONSULTANT_GUIDES = [
+      {
+        id: 'k-layanan',
+        ic: '✦',
+        kat: 'Panduan Konsultan',
+        title: 'Cara Mengelola Layanan & Tarif Konsultasi',
+        desc: 'Atur paket konsultasi, durasi sesi, jadwal tersedia, dan status aktif.',
+        meta: 'Panduan • 5 menit',
+        type: 'guide',
+        points: [
+          'Buka menu Layanan & Jadwal untuk menambah, mengubah, atau menonaktifkan paket konsultasi milikmu.',
+          'Semua layanan berstatus Aktif otomatis tampil di halaman Konsultasi bagi Pemilik Usaha, Calon Pengusaha, dan Pemesan.',
+          'Tentukan jadwal ketersediaan yang jelas agar klien dapat mengusulkan waktu sesi yang sesuai.'
+        ],
+        cta: { label: 'Buka Layanan & Jadwal →', href: 'layanan-konsultan.html' }
+      },
+      {
+        id: 'k-sesi',
+        ic: '📅',
+        kat: 'Manajemen Sesi',
+        title: 'Alur Penerimaan & Penjadwalan Sesi Klien',
+        desc: 'Cara menerima permintaan sesi, membagikan link meeting, dan menulis catatan hasil.',
+        meta: 'Panduan • 6 menit',
+        type: 'guide',
+        points: [
+          'Periksa badge angka pada menu Permintaan Konsultasi untuk melihat permintaan sesi baru.',
+          'Klik "Terima & Jadwalkan" lalu masukkan waktu pasti dan link Google Meet/Zoom — klien akan langsung menerimanya.',
+          'Setelah sesi berakhir, klik "Tulis Catatan & Selesaikan" agar rekomendasi tersimpan di riwayat klien.'
+        ],
+        cta: { label: 'Buka Permintaan Konsultasi →', href: 'permintaan-konsultasi.html' }
+      },
+      {
+        id: 'k-klien',
+        ic: '👥',
+        kat: 'Evaluasi Klien',
+        title: 'Tips Menyusun Catatan Evaluasi Klien UMKM',
+        desc: 'Struktur rekomendasi praktis agar mudah diterapkan pemilik usaha.',
+        meta: 'Template • 7 menit',
+        type: 'guide',
+        points: [
+          'Rangkum 2–3 masalah utama klien (lokasi, harga jual, pemasaran, atau manajemen stok).',
+          'Berikan langkah aksi terukur untuk 7 hari dan 30 hari ke depan.',
+          'Pantau progres klien pada menu Daftar Klien untuk sesi lanjutan.'
+        ],
+        cta: { label: 'Buka Daftar Klien →', href: 'klien-konsultan.html' }
+      }
+    ];
+
+    let activeKat = 'Semua';
+    let searchQ = '';
+    let openId = null;
+
+    function isJoined(id) {
+      return (state.settings.joinedActivities || []).includes(id);
+    }
+
+    function toggleJoinActivity(id) {
+      const list = state.settings.joinedActivities || [];
+      const idx = list.indexOf(id);
+      if (idx >= 0) {
+        list.splice(idx, 1);
+        toast('Pendaftaran aktivitas dibatalkan');
+      } else {
+        list.push(id);
+        toast('Berhasil mendaftar aktivitas!');
+      }
+      state.settings.joinedActivities = list;
+      saveState(state);
+      render();
+    }
+
+    function openGuide(id) {
+      openId = id;
+      render();
+    }
+
+    function closeGuide() {
+      openId = null;
+      render();
+    }
+
+    function render() {
+      const user = getCurrentUser();
+      const role = userRole(user);
+      const isCust = role === 'pemesan';
+      const isKons = role === 'konsultan';
+
+      const items = isKons ? CONSULTANT_GUIDES : isCust ? CUSTOMER_GUIDES : BUSINESS_GUIDES;
+      const cats = isKons
+        ? ['Semua', 'Panduan Konsultan', 'Manajemen Sesi', 'Evaluasi Klien']
+        : isCust
+          ? ['Semua', 'Cara Pemesanan', 'Delivery & Jarak', 'Pembayaran & Status', 'Bantuan Akun']
+          : ['Semua', 'Panduan Usaha', 'Jadwal & Aktivitas', 'Evaluasi Bisnis', 'Strategi Pemasaran'];
+      if (!cats.includes(activeKat)) activeKat = 'Semua';
+
+      const q = searchQ.trim().toLowerCase();
+      const filtered = items.filter(x => {
+        const matchKat = activeKat === 'Semua' || x.kat === activeKat;
+        const matchQ =
+          !q ||
+          x.title.toLowerCase().includes(q) ||
+          x.desc.toLowerCase().includes(q) ||
+          x.kat.toLowerCase().includes(q);
+        return matchKat && matchQ;
+      });
+
+      const activeItem = openId ? items.find(x => x.id === openId) : null;
+
+      document.getElementById('main').innerHTML = `
+        <h1 class="pg">Bantuan & Aktivitas</h1>
+        <div class="muted">${isCust
+          ? 'Panduan pemesanan menu UMKM, layanan delivery, pelacakan pesanan, dan bantuan akun.'
+          : 'Panduan mandiri, agenda kegiatan, dan materi pengembangan usaha.'}</div>
+
+        <div class="card row" style="justify-content:space-between;margin-top:18px;padding:20px 22px">
+          <div>
+            <b style="font-size:17px;color:var(--navy)">Apa yang ingin kamu pelajari?</b>
+            <div class="muted" style="margin-top:4px">${isCust
+              ? 'Temukan jawaban cepat seputar pemesanan, jarak delivery, dan penggunaan aplikasi.'
+              : 'Temukan panduan praktis dan aktivitas untuk mengelola usaha dengan lebih baik.'}</div>
+          </div>
+          <input style="width:min(320px,100%)" placeholder="Cari panduan atau aktivitas..." value="${escHtml(searchQ)}" oninput="searchQ=this.value;render()">
+        </div>
+
+        <div class="help-grid">
+          <div class="card help-cat">
+            <b style="display:block;font-size:15px;margin-bottom:10px;padding:0 6px;color:var(--navy)">Kategori</b>
+            ${cats.map(k => `<button class="${activeKat === k ? 'on' : ''}" onclick="activeKat='${k}';render()">${escHtml(k)}</button>`).join('')}
+          </div>
+
+          <div>
+            <h3 style="margin-top:0">Panduan & aktivitas terbaru</h3>
+            ${filtered.length
+              ? filtered.map(x => `
+                  <div class="card help-item">
+                    <div class="help-left">
+                      <div class="help-ic">${x.ic}</div>
+                      <div>
+                        <b style="font-size:15px;color:var(--navy)">${escHtml(x.title)}</b>
+                        <div class="muted">${escHtml(x.desc)}</div>
+                        <div class="help-meta">
+                          ${escHtml(x.meta)}${x.type === 'activity' && isJoined(x.id) ? ' • ✓ Terdaftar' : ''}
+                        </div>
+                      </div>
+                    </div>
+                    <button class="btn g" style="min-width:92px" onclick="openGuide('${x.id}')">Buka</button>
+                  </div>
+                `).join('')
+              : `<div class="card empty">
+                   <h3>Panduan Tidak Ditemukan</h3>
+                   <p class="muted">Coba kata kunci lain atau pilih kategori "Semua".</p>
+                   <button class="btn g s" onclick="activeKat='Semua';searchQ='';render()">Tampilkan Semua</button>
+                 </div>`}
+            <div class="muted" style="font-size:12px;margin-top:8px">Pilih "Buka" untuk membaca panduan atau melihat detail aktivitas.</div>
+          </div>
+        </div>
+
+        ${activeItem ? `
+          <div class="modal" onclick="if(event.target===this)closeGuide()">
+            <div class="card mbox">
+              <div class="row" style="justify-content:space-between;margin:0">
+                <div>
+                  <span class="tag">${escHtml(activeItem.kat)}</span>
+                  <h3 style="margin:8px 0 0;font-size:18px;color:var(--navy)">${escHtml(activeItem.title)}</h3>
+                </div>
+                <button class="btn g s" onclick="closeGuide()">✕ Tutup</button>
+              </div>
+              <div class="help-meta" style="margin-top:6px">${escHtml(activeItem.meta)}</div>
+              <p class="muted" style="margin:10px 0 6px">${escHtml(activeItem.desc)}</p>
+              <ul style="margin:10px 0;padding-left:20px;line-height:1.7">
+                ${activeItem.points.map(p => `<li>${escHtml(p)}</li>`).join('')}
+              </ul>
+              <div class="row" style="justify-content:flex-end;margin-top:16px">
+                ${activeItem.type === 'activity'
+                  ? `<button class="btn ${isJoined(activeItem.id) ? 'g' : ''}" onclick="toggleJoinActivity('${activeItem.id}')">${isJoined(activeItem.id) ? '✓ Sudah Terdaftar (Batalkan)' : 'Daftar Aktivitas Ini'}</button>`
+                  : ''}
+                ${activeItem.cta && (role === 'pemilik' || isCust || !['kasir.html', 'laporan.html'].includes(activeItem.cta.href))
+                  ? `<a class="btn" href="${activeItem.cta.href}">${escHtml(activeItem.cta.label)}</a>`
+                  : ''}
+              </div>
+            </div>
+          </div>
+        ` : ''}
+      `;
+    }
+
+    if (initLayout('bantuan')) {
+      render();
+    }
+  </script>
+</body>
+</html>

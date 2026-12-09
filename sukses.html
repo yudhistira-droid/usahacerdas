@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Pembayaran Berhasil - UsahaCerdas</title>
+  <link rel="icon" type="image/svg+xml" href="assets/logo.svg">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <aside>
+    <a class="brand" href="index.html">
+      <img class="logo" src="assets/logo.svg" alt="Logo UsahaCerdas">
+      <div><b>UsahaCerdas</b><small>Platform Pendamping Usaha</small></div>
+    </a>
+    <nav id="nav"></nav>
+  </aside>
+
+  <div class="wrap">
+    <header>
+      <input id="global-search" placeholder="Cari menu, produk, atau jasa...">
+      <div class="hr">
+        <a href="keranjang.html">🛒 Keranjang (<span id="cc">0</span>)</a>
+        <span>Profil</span>
+      </div>
+    </header>
+    <main id="main"></main>
+  </div>
+
+  <div id="t" class="toast"></div>
+
+  <script src="supabase/config.js"></script>
+  <script src="supabase/client.js"></script>
+  <script src="app.js"></script>
+  <script>
+    function render() {
+      const isCust = isCustomer(getCurrentUser());
+      const last = state.last;
+      if (!last) {
+        document.getElementById('main').innerHTML = `
+          <div class="card" style="max-width:560px;margin:40px auto;text-align:center;padding:40px">
+            <h1 class="pg">Belum Ada Pesanan</h1>
+            <div class="muted" style="margin:10px 0 20px">Silakan pilih layanan atau produk terlebih dahulu.</div>
+            <div class="row" style="justify-content:center">
+              <a class="btn g" href="etalase.html">Kembali ke Etalase</a>
+              <a class="btn" href="index.html">Kembali ke Beranda</a>
+            </div>
+          </div>
+        `;
+        return;
+      }
+
+      document.getElementById('main').innerHTML = `
+        <div class="card" style="max-width:560px;margin:40px auto;text-align:center;padding:40px">
+          <div style="width:64px;height:64px;border-radius:50%;background:var(--blue);color:#fff;display:grid;place-items:center;margin:0 auto;font-size:30px">✓</div>
+          <h1 class="pg" style="margin-top:16px">${last.paymentStatus && last.paymentStatus.includes('COD') ? 'Pesanan COD Berhasil Dibuat!' : 'Pembayaran Berhasil!'}</h1>
+          <div class="muted">${last.paymentStatus && last.paymentStatus.includes('COD') ? 'Siapkan uang pas saat pesanan tiba atau saat pengambilan di toko.' : 'Terima kasih. Pesanan kamu sudah tercatat dan sedang diproses.'}</div>
+          <div class="card" style="margin:22px 0">
+            <div class="muted">Nomor pesanan</div>
+            <b>${escHtml(last.no)}</b>
+            ${last.paymentMethod ? `<div class="muted" style="margin-top:10px">Metode pembayaran</div><b>${escHtml(last.paymentMethod)}</b> <span class="tag ${last.paymentStatus === 'Lunas' ? 'live' : 'w'}" style="margin-left:4px">${escHtml(last.paymentStatus || 'Lunas')}</span>` : ''}
+            ${last.paymentRef ? `<div class="muted" style="font-size:12px;margin-top:4px">Ref: ${escHtml(last.paymentRef)}</div>` : ''}
+            ${last.deliveryLabel ? `<div class="muted" style="margin-top:10px">Pengiriman</div><b>${escHtml(last.deliveryLabel)}${last.eta ? ' • ' + escHtml(last.eta) : ''}</b>` : ''}
+            ${last.meetLink ? `<div class="muted" style="margin-top:10px">Link Zoom Meeting</div><a href="${escHtml(last.meetLink)}" target="_blank" rel="noopener" style="color:var(--blue);font-weight:600;text-decoration:underline">${escHtml(last.meetLink)}</a>` : ''}
+            <div class="muted" style="margin-top:10px">Total ${last.paymentStatus && last.paymentStatus.includes('COD') ? 'tagihan COD' : 'dibayar'}</div>
+            <b class="price">${rp(last.t)}</b>
+          </div>
+          <div class="row" style="justify-content:center">
+            ${isCust
+              ? `<a class="btn" href="status-pesanan.html">Lihat Status Pesanan</a>
+                 <a class="btn g" href="delivery.html">Lacak Delivery</a>
+                 <a class="btn g" href="etalase.html">Ke Etalase</a>`
+              : `<a class="btn g" href="etalase.html">Kembali ke Etalase</a>
+                 <a class="btn" href="index.html">Kembali ke Beranda</a>`}
+          </div>
+        </div>
+      `;
+    }
+
+    if (initLayout('sukses')) {
+      render();
+    }
+  </script>
+</body>
+</html>

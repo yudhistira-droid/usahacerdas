@@ -1,0 +1,272 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Delivery - UsahaCerdas</title>
+  <link rel="icon" type="image/svg+xml" href="assets/logo.svg">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <aside>
+    <a class="brand" href="index.html">
+      <img class="logo" src="assets/logo.svg" alt="Logo UsahaCerdas">
+      <div><b>UsahaCerdas</b><small>Platform Pendamping Usaha</small></div>
+    </a>
+    <nav id="nav"></nav>
+  </aside>
+
+  <div class="wrap">
+    <header>
+      <input id="global-search" placeholder="Cari produk UMKM atau nama toko...">
+      <div class="hr">
+        <a href="keranjang.html">🛒 Keranjang (<span id="cc">0</span>)</a>
+        <span>Profil</span>
+      </div>
+    </header>
+    <main id="main"></main>
+  </div>
+
+  <div id="t" class="toast"></div>
+
+  <script src="supabase/config.js"></script>
+  <script src="supabase/client.js"></script>
+  <script src="app.js"></script>
+  <script>
+    function saveDeliveryPrefs(e) {
+      e.preventDefault();
+      const methodEl = document.querySelector('input[name="delMethod"]:checked');
+      const areaId = document.getElementById('d-area')?.value || state.delivery.areaId || 'medan-kota';
+      if (areaId !== 'gps') {
+        const area = getAreaById(areaId);
+        state.delivery.areaId = area.id;
+        state.delivery.areaName = area.name;
+        state.delivery.lat = area.lat;
+        state.delivery.lon = area.lon;
+      }
+      state.delivery = {
+        ...state.delivery,
+        method: methodEl ? methodEl.value : 'instan',
+        nama: document.getElementById('d-nama').value.trim(),
+        telp: document.getElementById('d-telp').value.trim(),
+        alamat: document.getElementById('d-alamat').value.trim(),
+        catatan: document.getElementById('d-catatan').value.trim()
+      };
+      saveState(state);
+      toast('Pengaturan alamat & delivery berhasil disimpan');
+      render();
+    }
+
+    function useMyGPS() {
+      if (!navigator.geolocation) {
+        toast('Browser tidak mendukung GPS');
+        return;
+      }
+      toast('Mendeteksi lokasi GPS...');
+      navigator.geolocation.getCurrentPosition(
+        pos => {
+          state.delivery = {
+            ...state.delivery,
+            areaId: 'gps',
+            areaName: `Lokasi GPS (${pos.coords.latitude.toFixed(4)}, ${pos.coords.longitude.toFixed(4)})`,
+            lat: pos.coords.latitude,
+            lon: pos.coords.longitude
+          };
+          saveState(state);
+          toast('Lokasi GPS tersimpan');
+          render();
+        },
+        () => toast('Izin GPS ditolak atau tidak tersedia'),
+        { enableHighAccuracy: true, timeout: 8000 }
+      );
+    }
+
+    function markDelivered(orderNo) {
+      const updated = updateSharedOrder(orderNo, ord => {
+        ord.step = 4;
+        ord.status = 'Selesai';
+        ord.completedAt = new Date().toISOString();
+      });
+      if (updated) {
+        toast(`Pesanan ${orderNo} dikonfirmasi diterima`);
+        render();
+      }
+    }
+
+    function deliveryHint(ord) {
+      const toko = ord.toko || 'toko';
+      if (ord.deliveryMethod === 'zoom') {
+        return `Sesi konsultasi berlangsung online via Zoom Meeting (${ord.eta || 'sesuai jadwal'}).`;
+      }
+      if (ord.status === 'Menunggu') return `Menunggu ${toko} menerima & memproses pesananmu.`;
+      if (ord.status === 'Diproses') return `${toko} sedang menyiapkan pesananmu sebelum diserahkan ke kurir.`;
+      return ord.deliveryMethod === 'pickup'
+        ? `Pesanan sudah siap diambil langsung di ${toko}.`
+        : `${ord.courier || 'Kurir'} sedang mengantar pesanan menuju alamatmu (${ord.eta || 'segera tiba'}).`;
+    }
+
+    function renderSteps(ord) {
+      const isPickup = ord.deliveryMethod === 'pickup';
+      const isZoom = ord.deliveryMethod === 'zoom';
+      const labels = [
+        '1. Menunggu',
+        isZoom ? '2. Terkonfirmasi' : '2. Diproses Toko',
+        isZoom ? '3. Via Zoom' : isPickup ? '3. Siap Diambil' : '3. Diantar Kurir',
+        isZoom ? '4. Selesai' : '4. Diterima'
+      ];
+      const cur = ord.step || 1;
+      return `
+        <div class="steps">
+          ${labels.map((lbl, idx) => {
+            const n = idx + 1;
+            const cls = n < cur || ord.status === 'Selesai' ? 'done' : n === cur ? 'cur' : '';
+            return `<div class="step ${cls}"><b>${lbl}</b></div>`;
+          }).join('')}
+        </div>
+      `;
+    }
+
+    function render() {
+      const user = getCurrentUser();
+      const del = state.delivery;
+      const cLoc = getCustomerLocation();
+      const stores = getMerchantStores().filter(s => s.items.length > 0);
+      const activeOrders = getCustomerOrders()
+        .filter(o => o.status === 'Menunggu' || o.status === 'Diproses' || o.status === 'Dikirim' || o.status === 'Terjadwal')
+        .reverse();
+
+      document.getElementById('main').innerHTML = `
+        <div class="row" style="justify-content:space-between;margin:0;align-items:flex-start">
+          <div>
+            <h1 class="pg">Delivery & Pengiriman</h1>
+            <div class="muted">Pantau status pengiriman yang diperbarui langsung oleh pemilik toko, dan atur alamat delivery defaultmu.</div>
+          </div>
+          <div class="row" style="margin:0;gap:8px">
+            <button class="btn g s" onclick="render()">↻ Segarkan</button>
+            <a class="btn g" href="status-pesanan.html">Semua Status Pesanan →</a>
+          </div>
+        </div>
+
+        <div class="g2c" style="margin-top:18px;grid-template-columns:1fr 380px">
+          <div>
+            <h3 style="margin-top:0">Pengiriman Aktif (${activeOrders.length})</h3>
+            ${activeOrders.length
+              ? activeOrders.map(ord => `
+                  <div class="card" style="margin-bottom:14px">
+                    <div class="row" style="justify-content:space-between;margin:0">
+                      <div>
+                        <b>${escHtml(ord.no)}</b>
+                        <div class="muted" style="font-size:12px">${new Date(ord.date).toLocaleString('id-ID')}${ord.toko ? ' • <b>' + escHtml(ord.toko) + '</b>' : ''}</div>
+                      </div>
+                      <span class="tag ${ord.status === 'Dikirim' ? '' : 'w'}">${escHtml(ord.status)}</span>
+                    </div>
+
+                    ${renderSteps(ord)}
+
+                    <div class="alert info" style="margin:0 0 10px">${escHtml(deliveryHint(ord))}</div>
+
+                    <div class="item"><span class="muted">Layanan</span><b>${escHtml(ord.deliveryLabel)} (${escHtml(ord.eta)})</b></div>
+                    ${ord.paymentMethod ? `<div class="item"><span class="muted">Pembayaran</span><span><b>${escHtml(ord.paymentMethod)}</b> <span class="tag ${ord.paymentStatus === 'Lunas' ? 'live' : 'w'}" style="margin-left:4px">${escHtml(ord.paymentStatus || 'Lunas')}</span></span></div>` : ''}
+                    ${ord.meetLink ? `<div class="item"><span class="muted">Link Zoom</span><a href="${escHtml(ord.meetLink)}" target="_blank" rel="noopener" style="color:var(--blue);font-weight:600;text-decoration:underline">${escHtml(ord.meetLink)}</a></div>` : `<div class="item"><span class="muted">Kurir</span><span>${escHtml(ord.courier)}</span></div>`}
+                    <div class="item"><span class="muted">${ord.deliveryMethod === 'zoom' ? 'Media' : 'Tujuan'}</span><span style="text-align:right">${escHtml(ord.alamat || 'Belum diisi')}</span></div>
+                    <div class="item"><span class="muted">Pesanan</span><span style="text-align:right">${(ord.items || []).map(i => `${escHtml(i.n)} ×${i.q}`).join(', ')}</span></div>
+                    <div class="item"><b>Total bayar</b><b class="price">${rp(ord.total)}</b></div>
+
+                    ${ord.status === 'Dikirim' ? `
+                      <div class="row" style="justify-content:flex-end;margin-top:12px">
+                        <button class="btn s" onclick="markDelivered('${escHtml(ord.no)}')">Konfirmasi Pesanan Diterima ✓</button>
+                      </div>
+                    ` : ''}
+                  </div>
+                `).join('')
+              : `<div class="card empty">
+                   <h3>Tidak Ada Pengiriman Aktif</h3>
+                   <p class="muted">Pesanan yang sedang menunggu konfirmasi, diproses toko, atau diantar kurir akan tampil di sini.</p>
+                   <div class="row" style="justify-content:center;margin-top:12px">
+                     <a class="btn" href="etalase.html">Pesan Menu UMKM</a>
+                     <a class="btn g" href="status-pesanan.html">Riwayat Pesanan</a>
+                   </div>
+                 </div>`}
+
+            ${stores.length ? `
+              <div class="card" style="margin-top:18px">
+                <b>Jangkauan Delivery Toko UMKM (Maks. ${MAX_DELIVERY_KM} km)</b>
+                <div class="muted" style="font-size:12px;margin-top:2px">Dihitung dari lokasi kamu saat ini: <b>${escHtml(cLoc.name)}</b></div>
+                <div style="margin-top:10px">
+                  ${stores.map(s => `
+                    <div class="item">
+                      <div>
+                        <b>${escHtml(s.toko)}</b>
+                        <div class="muted" style="font-size:12px">📍 ${escHtml(s.location.name)} • Jarak ${s.distanceKm} km</div>
+                      </div>
+                      <span class="tag ${s.canDelivery ? 'live' : 'r'}">${s.canDelivery ? '✓ Bisa Delivery' : '✕ Terlalu Jauh'}</span>
+                    </div>
+                  `).join('')}
+                </div>
+              </div>
+            ` : ''}
+          </div>
+
+          <div class="card" style="align-self:start">
+            <b style="font-size:16px">Alamat & Layanan Delivery Default</b>
+            <div class="muted" style="font-size:12px;margin-top:4px">Otomatis digunakan untuk cek jarak delivery dan checkout di Keranjang.</div>
+            <form class="auth-form" onsubmit="saveDeliveryPrefs(event)">
+              <div class="field">
+                <label for="d-area">Area / kota pengantaran</label>
+                <div class="srow">
+                  <select id="d-area" style="flex:1" onchange="setCustomerArea(this.value);render()">
+                    ${cLoc.areaId === 'gps' ? `<option value="gps" selected>${escHtml(cLoc.name)}</option>` : ''}
+                    ${AREA_LOCATIONS.map(a => `<option value="${a.id}" ${cLoc.areaId === a.id ? 'selected' : ''}>${escHtml(a.name)} — ${escHtml(a.province)}</option>`).join('')}
+                  </select>
+                  <button type="button" class="btn g s" onclick="useMyGPS()">📍 GPS</button>
+                </div>
+              </div>
+              <div class="field">
+                <label for="d-nama">Nama penerima</label>
+                <input id="d-nama" type="text" placeholder="Nama lengkap penerima" value="${escHtml(del.nama || user.nama)}">
+              </div>
+              <div class="field">
+                <label for="d-telp">Nomor telepon / WhatsApp</label>
+                <input id="d-telp" type="text" placeholder="08xxxxxxxxxx" value="${escHtml(del.telp)}">
+              </div>
+              <div class="field">
+                <label for="d-alamat">Alamat pengantaran</label>
+                <input id="d-alamat" type="text" placeholder="Jl. Contoh No. 12, Kecamatan..." value="${escHtml(del.alamat)}">
+              </div>
+              <div class="field">
+                <label for="d-catatan">Patokan / catatan kurir</label>
+                <input id="d-catatan" type="text" placeholder="Contoh: Rumah pagar biru, depan masjid" value="${escHtml(del.catatan)}">
+              </div>
+              <div class="field">
+                <label>Pilihan layanan delivery</label>
+                <div class="choice-list">
+                  ${DELIVERY_OPTIONS.map(opt => `
+                    <label class="choice ${del.method === opt.id ? 'on' : ''}">
+                      <input type="radio" name="delMethod" value="${opt.id}" ${del.method === opt.id ? 'checked' : ''} onchange="state.delivery.method='${opt.id}';render()">
+                      <div style="flex:1">
+                        <div class="row" style="justify-content:space-between;margin:0">
+                          <b style="font-size:13px">${escHtml(opt.label)}</b>
+                          <span class="price" style="font-size:12px">${opt.fee ? rp(opt.fee) : 'Gratis'}</span>
+                        </div>
+                        <small class="muted">${escHtml(opt.desc)}</small>
+                      </div>
+                    </label>
+                  `).join('')}
+                </div>
+              </div>
+              <button type="submit" class="btn" style="width:100%">Simpan Pengaturan Delivery</button>
+            </form>
+          </div>
+        </div>
+      `;
+    }
+
+    if (initLayout('delivery', { allowedRoles: ['pemesan'], featureName: 'Delivery' })) {
+      render();
+      window.addEventListener('storage', e => {
+        if (e.key === ORDERS_KEY) render();
+      });
+    }
+  </script>
+</body>
+</html>

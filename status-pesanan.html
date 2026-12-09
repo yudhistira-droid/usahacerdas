@@ -1,0 +1,226 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Status Pesanan - UsahaCerdas</title>
+  <link rel="icon" type="image/svg+xml" href="assets/logo.svg">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <aside>
+    <a class="brand" href="index.html">
+      <img class="logo" src="assets/logo.svg" alt="Logo UsahaCerdas">
+      <div><b>UsahaCerdas</b><small>Platform Pendamping Usaha</small></div>
+    </a>
+    <nav id="nav"></nav>
+  </aside>
+
+  <div class="wrap">
+    <header>
+      <input id="global-search" placeholder="Cari produk UMKM atau nama toko...">
+      <div class="hr">
+        <a href="keranjang.html">🛒 Keranjang (<span id="cc">0</span>)</a>
+        <span>Profil</span>
+      </div>
+    </header>
+    <main id="main"></main>
+  </div>
+
+  <div id="t" class="toast"></div>
+
+  <script src="supabase/config.js"></script>
+  <script src="supabase/client.js"></script>
+  <script src="app.js"></script>
+  <script>
+    let statusTab = 'Semua';
+
+    function markDone(orderNo) {
+      const updated = updateSharedOrder(orderNo, ord => {
+        ord.step = 4;
+        ord.status = 'Selesai';
+        ord.completedAt = new Date().toISOString();
+      });
+      if (updated) {
+        toast(`Pesanan ${orderNo} dikonfirmasi diterima`);
+        render();
+      }
+    }
+
+    function cancelOrder(orderNo) {
+      const updated = updateSharedOrder(orderNo, ord => {
+        if (ord.status !== 'Menunggu') return;
+        ord.status = 'Dibatalkan';
+        ord.cancelledBy = 'pelanggan';
+      });
+      if (updated) {
+        toast(`Pesanan ${orderNo} dibatalkan`);
+        render();
+      }
+    }
+
+    function reorder(orderNo) {
+      const ord = getCustomerOrders().find(o => o.no === orderNo);
+      if (!ord || !ord.items) return;
+      ord.items.forEach(item => {
+        const toko = item.toko || ord.toko || '';
+        for (let i = 0; i < (item.q || 1); i++) {
+          const ex = state.cart.find(x => x.n === item.n && (x.toko || '') === toko);
+          if (ex) ex.q++;
+          else state.cart.push({ n: item.n, p: item.p, q: 1, toko });
+        }
+      });
+      saveState(state);
+      updateCartBadge();
+      toast('Item pesanan dimasukkan kembali ke keranjang');
+      location.href = 'keranjang.html';
+    }
+
+    function statusBadgeClass(st) {
+      if (st === 'Selesai') return 'live';
+      if (st === 'Dibatalkan') return 'r';
+      if (st === 'Menunggu' || st === 'Diproses') return 'w';
+      return '';
+    }
+
+    function statusMessage(ord) {
+      const toko = ord.toko || 'toko';
+      if (ord.deliveryMethod === 'zoom') {
+        if (ord.status === 'Selesai') return 'Sesi konsultasi via Zoom telah selesai dilaksanakan.';
+        return `Sesi konsultasi dilaksanakan online via Zoom Meeting (${ord.eta || 'sesuai jadwal'}).`;
+      }
+      if (ord.status === 'Menunggu') return `Menunggu konfirmasi dari ${toko}.`;
+      if (ord.status === 'Diproses') return `Pesanan sedang diproses oleh ${toko}.`;
+      if (ord.status === 'Dikirim') {
+        return ord.deliveryMethod === 'pickup'
+          ? `Pesanan sudah siap diambil di ${toko}.`
+          : `Pesanan sedang diantar oleh ${ord.courier || 'kurir'} menuju alamatmu.`;
+      }
+      if (ord.status === 'Selesai') return 'Pesanan telah selesai dan diterima.';
+      return ord.cancelledBy === 'toko' ? `Pesanan ditolak/dibatalkan oleh ${toko}.` : 'Pesanan dibatalkan.';
+    }
+
+    function renderSteps(ord) {
+      if (ord.status === 'Dibatalkan') return '';
+      const isPickup = ord.deliveryMethod === 'pickup';
+      const isZoom = ord.deliveryMethod === 'zoom';
+      const labels = [
+        '1. Menunggu',
+        isZoom ? '2. Terkonfirmasi' : '2. Diproses Toko',
+        isZoom ? '3. Via Zoom' : isPickup ? '3. Siap Diambil' : '3. Diantar Kurir',
+        '4. Selesai'
+      ];
+      const cur = ord.step || 1;
+      return `
+        <div class="steps">
+          ${labels.map((lbl, idx) => {
+            const n = idx + 1;
+            const cls = n < cur || ord.status === 'Selesai' ? 'done' : n === cur ? 'cur' : '';
+            return `<div class="step ${cls}"><b>${lbl}</b></div>`;
+          }).join('')}
+        </div>
+      `;
+    }
+
+    function render() {
+      const orders = [...getCustomerOrders()].reverse();
+      const aktif = orders.filter(o => o.status === 'Menunggu' || o.status === 'Diproses').length;
+      const dikirim = orders.filter(o => o.status === 'Dikirim').length;
+      const selesai = orders.filter(o => o.status === 'Selesai').length;
+      const list = orders.filter(o => statusTab === 'Semua' || o.status === statusTab);
+
+      document.getElementById('main').innerHTML = `
+        <div class="row" style="justify-content:space-between;margin:0;align-items:flex-start">
+          <div>
+            <h1 class="pg">Status Pesanan</h1>
+            <div class="muted">Pantau perkembangan pesanan secara langsung saat toko memproses dan mengirim pesananmu.</div>
+          </div>
+          <div class="row" style="margin:0;gap:8px">
+            <button class="btn g s" onclick="render()">↻ Segarkan</button>
+            <a class="btn" href="etalase.html">+ Pesan Lagi</a>
+          </div>
+        </div>
+
+        <div class="g4" style="margin-top:18px">
+          ${stat('Total pesanan', orders.length)}
+          ${stat('Menunggu / diproses', aktif)}
+          ${stat('Dalam pengiriman', dikirim)}
+          ${stat('Selesai', selesai)}
+        </div>
+
+        <div class="tabs">
+          ${['Semua', 'Menunggu', 'Diproses', 'Dikirim', 'Selesai', 'Dibatalkan']
+            .map(k => `<button class="${statusTab === k ? 'on' : ''}" onclick="statusTab='${k}';render()">${k}</button>`)
+            .join('')}
+        </div>
+
+        ${list.length
+          ? list.map(ord => `
+              <div class="card" style="margin-bottom:14px">
+                <div class="row" style="justify-content:space-between;margin:0">
+                  <div>
+                    <b style="font-size:16px">${escHtml(ord.no)}</b>
+                    <div class="muted" style="font-size:12px">${new Date(ord.date).toLocaleString('id-ID')}${ord.toko ? ' • Toko: <b>' + escHtml(ord.toko) + '</b>' : ''}</div>
+                  </div>
+                  <span class="tag ${statusBadgeClass(ord.status)}">${escHtml(ord.status)}</span>
+                </div>
+
+                ${renderSteps(ord)}
+
+                <div class="alert ${ord.status === 'Selesai' ? 'ok' : ord.status === 'Dibatalkan' ? 'err' : 'info'}" style="margin:0 0 10px">
+                  ${escHtml(statusMessage(ord))}
+                </div>
+
+                <div>
+                  ${(ord.items || []).map(i => `
+                    <div class="item">
+                      <div>
+                        <b>${escHtml(i.n)}</b>
+                        <div class="muted" style="font-size:12px">${escHtml(i.toko || ord.toko || '')}${i.toko || ord.toko ? ' • ' : ''}${i.q} × ${rp(i.p)}</div>
+                      </div>
+                      <b>${rp(i.p * i.q)}</b>
+                    </div>
+                  `).join('')}
+                  <div class="item">
+                    <span class="muted">Pengiriman (${escHtml(ord.deliveryLabel || 'Kurir Instan')})</span>
+                    <span>${ord.ongkir ? rp(ord.ongkir) : 'Gratis'}</span>
+                  </div>
+                  ${ord.paymentMethod ? `<div class="item"><span class="muted">Pembayaran</span><span><b>${escHtml(ord.paymentMethod)}</b> <span class="tag ${ord.paymentStatus === 'Lunas' ? 'live' : 'w'}" style="margin-left:4px">${escHtml(ord.paymentStatus || 'Lunas')}</span></span></div>` : ''}
+                  ${ord.meetLink ? `<div class="item"><span class="muted">Link Zoom</span><a href="${escHtml(ord.meetLink)}" target="_blank" rel="noopener" style="color:var(--blue);font-weight:600;text-decoration:underline">${escHtml(ord.meetLink)}</a></div>` : ''}
+                  ${ord.alamat ? `<div class="item"><span class="muted">${ord.deliveryMethod === 'zoom' ? 'Media' : 'Alamat'}</span><span style="text-align:right">${escHtml(ord.alamat)}</span></div>` : ''}
+                  <div class="item"><b>Total pembayaran</b><b class="price">${rp(ord.total)}</b></div>
+                </div>
+
+                <div class="row" style="justify-content:flex-end;margin-top:12px">
+                  ${ord.status === 'Menunggu' || ord.status === 'Diproses' || ord.status === 'Dikirim'
+                    ? `<a class="btn g s" href="delivery.html">Lacak Delivery →</a>`
+                    : ''}
+                  ${ord.status === 'Dikirim' || ord.status === 'Terjadwal'
+                    ? `<button class="btn s" onclick="markDone('${escHtml(ord.no)}')">${ord.deliveryMethod === 'zoom' ? 'Tandai Sesi Selesai ✓' : 'Konfirmasi Pesanan Diterima ✓'}</button>`
+                    : ''}
+                  ${ord.status === 'Menunggu'
+                    ? `<button class="btn danger s" onclick="cancelOrder('${escHtml(ord.no)}')">Batalkan</button>`
+                    : ''}
+                  <button class="btn g s" onclick="reorder('${escHtml(ord.no)}')">Pesan Lagi</button>
+                </div>
+              </div>
+            `).join('')
+          : `<div class="card empty">
+               <h3>${orders.length ? 'Tidak Ada Pesanan di Status Ini' : 'Belum Ada Pesanan'}</h3>
+               <p class="muted">${orders.length
+                 ? 'Pilih tab status lain untuk melihat pesanan kamu.'
+                 : 'Mulai pesan menu UMKM favoritmu di Etalase Digital agar status pesanan tampil di sini.'}</p>
+               ${!orders.length ? `<a class="btn" style="margin-top:10px" href="etalase.html">Ke Etalase Digital</a>` : ''}
+             </div>`}
+      `;
+    }
+
+    if (initLayout('status', { allowedRoles: ['pemesan'], featureName: 'Status Pesanan' })) {
+      render();
+      window.addEventListener('storage', e => {
+        if (e.key === ORDERS_KEY) render();
+      });
+    }
+  </script>
+</body>
+</html>

@@ -1,0 +1,359 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Pengaturan - UsahaCerdas</title>
+  <link rel="icon" type="image/svg+xml" href="assets/logo.svg">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <aside>
+    <a class="brand" href="index.html">
+      <img class="logo" src="assets/logo.svg" alt="Logo UsahaCerdas">
+      <div><b>UsahaCerdas</b><small>Platform Pendamping Usaha</small></div>
+    </a>
+    <nav id="nav"></nav>
+  </aside>
+
+  <div class="wrap">
+    <header>
+      <input id="global-search" placeholder="Cari menu, produk, atau jasa...">
+      <div class="hr">
+        <a href="keranjang.html">🛒 Keranjang (<span id="cc">0</span>)</a>
+        <span>Profil</span>
+      </div>
+    </header>
+    <main id="main"></main>
+  </div>
+
+  <div id="t" class="toast"></div>
+
+  <script src="supabase/config.js"></script>
+  <script src="supabase/client.js"></script>
+  <script src="app.js"></script>
+  <script>
+    function findAreaIdForLocation(loc) {
+      if (!loc) return 'medan-kota';
+      const exact = AREA_LOCATIONS.find(
+        a => a.name.toLowerCase() === (loc.name || '').toLowerCase() || (Math.abs(a.lat - loc.lat) < 0.01 && Math.abs(a.lon - loc.lon) < 0.01)
+      );
+      return exact ? exact.id : 'medan-kota';
+    }
+
+    function saveProfileForm(e) {
+      e.preventDefault();
+      const user = getCurrentUser();
+      const role = userRole(user);
+      const nama = document.getElementById('p-nama').value.trim();
+      const payload = { nama };
+
+      if (role === 'pemilik') {
+        payload.usaha = document.getElementById('p-usaha').value.trim();
+        payload.jenisUsaha = document.getElementById('p-jenis').value;
+        payload.lokasiId = document.getElementById('p-lokasi').value;
+      } else if (role === 'konsultan') {
+        payload.bidang = document.getElementById('p-bidang').value;
+        payload.tarif = document.getElementById('p-tarif').value;
+        payload.bio = document.getElementById('p-bio').value.trim();
+      }
+
+      const res = updateUserProfile(payload);
+      const msg = document.getElementById('prof-msg');
+      if (!res.ok) {
+        if (msg) msg.innerHTML = `<div class="alert err">${escHtml(res.message)}</div>`;
+        return;
+      }
+
+      if (role === 'pemesan') {
+        const areaId = document.getElementById('p-area')?.value;
+        if (areaId && areaId !== 'gps') setCustomerArea(areaId);
+        state.delivery = {
+          ...state.delivery,
+          nama,
+          telp: (document.getElementById('p-telp')?.value || '').trim(),
+          alamat: (document.getElementById('p-alamat')?.value || '').trim()
+        };
+        saveState(state);
+      }
+
+      if (msg) msg.innerHTML = '<div class="alert ok">Pengaturan profil berhasil disimpan!</div>';
+      toast('Profil & pengaturan disimpan');
+      initLayout('pengaturan');
+      render();
+    }
+
+    function savePasswordForm(e) {
+      e.preventDefault();
+      const oldPw = document.getElementById('pw-old').value;
+      const newPw = document.getElementById('pw-new').value;
+      const cfmPw = document.getElementById('pw-cfm').value;
+      const msg = document.getElementById('pw-msg');
+
+      if (newPw !== cfmPw) {
+        if (msg) msg.innerHTML = '<div class="alert err">Konfirmasi kata sandi baru tidak cocok.</div>';
+        return;
+      }
+      const res = changeUserPassword(oldPw, newPw);
+      if (!res.ok) {
+        if (msg) msg.innerHTML = `<div class="alert err">${escHtml(res.message)}</div>`;
+        return;
+      }
+      document.getElementById('pw-old').value = '';
+      document.getElementById('pw-new').value = '';
+      document.getElementById('pw-cfm').value = '';
+      if (msg) msg.innerHTML = '<div class="alert ok">Kata sandi berhasil diperbarui.</div>';
+      toast('Kata sandi diperbarui');
+    }
+
+    function togglePref(key, val) {
+      state.settings[key] = val;
+      saveState(state);
+      if (key === 'notifications' && val) toast('Notifikasi toast diaktifkan');
+      else if (key !== 'notifications') toast('Preferensi tampilan diperbarui');
+      render();
+    }
+
+    function resetCartOnly() {
+      state.cart = [];
+      saveState(state);
+      updateCartBadge();
+      toast('Keranjang berhasil dikosongkan');
+      render();
+    }
+
+    async function saveSupabaseForm(e) {
+      e.preventDefault();
+      if (typeof UsahaCerdasDB === 'undefined') return;
+      const url = document.getElementById('sb-url').value.trim();
+      const anonKey = document.getElementById('sb-key').value.trim();
+      const autoSync = Boolean(document.getElementById('sb-auto')?.checked);
+      const msg = document.getElementById('sb-msg');
+
+      UsahaCerdasDB.saveConfig({ url, anonKey, autoSync });
+      if (!url || !anonKey) {
+        if (msg) msg.innerHTML = '<div class="alert info">Mode penyimpanan lokal aktif (kredensial Supabase dikosongkan).</div>';
+        render();
+        return;
+      }
+
+      if (msg) msg.innerHTML = '<div class="alert info">Menguji koneksi ke Supabase...</div>';
+      const res = await UsahaCerdasDB.testConnection();
+      if (msg) {
+        msg.innerHTML = `<div class="alert ${res.ok ? 'ok' : 'err'}">${escHtml(res.message)}</div>`;
+      }
+      toast(res.ok ? 'Terhubung ke Supabase!' : 'Koneksi Supabase gagal');
+    }
+
+    async function pushToSupabase() {
+      if (typeof UsahaCerdasDB === 'undefined') return;
+      const msg = document.getElementById('sb-msg');
+      if (msg) msg.innerHTML = '<div class="alert info">Mengunggah data lokal ke Supabase...</div>';
+      const res = await UsahaCerdasDB.pushAllFromLocal();
+      if (msg) msg.innerHTML = `<div class="alert ${res.ok ? 'ok' : 'err'}">${escHtml(res.message)}</div>`;
+      toast(res.ok ? 'Sinkronisasi ke Supabase selesai' : 'Gagal unggah ke Supabase');
+    }
+
+    async function pullFromSupabase() {
+      if (typeof UsahaCerdasDB === 'undefined') return;
+      const msg = document.getElementById('sb-msg');
+      if (msg) msg.innerHTML = '<div class="alert info">Mengambil data terbaru dari Supabase...</div>';
+      const res = await UsahaCerdasDB.pullAllToLocal();
+      if (msg) msg.innerHTML = `<div class="alert ${res.ok ? 'ok' : 'err'}">${escHtml(res.message)}</div>`;
+      toast(res.ok ? 'Data Supabase berhasil dimuat' : 'Gagal mengambil data');
+    }
+
+    function render() {
+      const user = getCurrentUser();
+      const role = userRole(user);
+      const isOwner = role === 'pemilik';
+      const isCust = role === 'pemesan';
+      const isKons = role === 'konsultan';
+      const jenisList = ['Kuliner / Makanan & Minuman', 'Kedai Kopi / Kafe', 'Laundry', 'Retail / Toko', 'Jasa', 'Lainnya'];
+      const bidangList = [
+        'Pendamping UMKM',
+        'Konsultan Pemasaran',
+        'Analis Bisnis & Keuangan',
+        'Konsultan Operasional & F&B',
+        'Legalitas & Perizinan UMKM'
+      ];
+      const curJenis = user.jenisUsaha || 'Kuliner / Makanan & Minuman';
+      const curBidang = user.bidang || 'Pendamping UMKM';
+      const merchLoc = isOwner ? getMerchantLocation(user) : null;
+      const curMerchAreaId = isOwner ? findAreaIdForLocation(merchLoc) : 'medan-kota';
+      const cLoc = getCustomerLocation();
+      const sbCfg = typeof UsahaCerdasDB !== 'undefined' ? UsahaCerdasDB.getConfig() : { url: '', anonKey: '', autoSync: true };
+      const sbReady = typeof UsahaCerdasDB !== 'undefined' && UsahaCerdasDB.isConfigured();
+
+      document.getElementById('main').innerHTML = `
+        <h1 class="pg">Pengaturan</h1>
+        <div class="muted">Kelola informasi akun, ${isOwner ? 'detail usaha,' : isKons ? 'profil konsultan,' : isCust ? 'alamat pengantaran,' : 'status usaha,'} keamanan, dan preferensi aplikasi.</div>
+
+        <div class="g2" style="margin-top:18px;align-items:start">
+          <div class="card">
+            <div class="row" style="justify-content:space-between;margin:0">
+              <b style="font-size:16px">Informasi Akun ${isOwner ? '& Usaha' : isKons ? '& Konsultan' : isCust ? '& Pengantaran' : ''}</b>
+              <span class="tag ${isOwner || isKons ? '' : 'w'}">${roleLabel(role)}</span>
+            </div>
+            <div id="prof-msg"></div>
+            <form class="auth-form" onsubmit="saveProfileForm(event)" novalidate>
+              <div class="field">
+                <label for="p-nama">Nama lengkap</label>
+                <input id="p-nama" type="text" value="${escHtml(user.nama)}" required>
+              </div>
+              <div class="field">
+                <label>Email akun</label>
+                <input type="email" value="${escHtml(user.email)}" disabled style="background:#f8fafc;color:var(--muted)">
+              </div>
+
+              ${isOwner ? `
+                <div class="field">
+                  <label for="p-usaha">Nama usaha</label>
+                  <input id="p-usaha" type="text" value="${escHtml(user.usaha)}" required>
+                </div>
+                <div class="field">
+                  <label for="p-jenis">Jenis usaha <span class="muted" style="font-weight:400">(menyesuaikan tema dashboard & stok)</span></label>
+                  <select id="p-jenis">
+                    ${jenisList.map(j => `<option value="${j}" ${curJenis === j ? 'selected' : ''}>${j}</option>`).join('')}
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="p-lokasi">Lokasi / area toko <span class="muted" style="font-weight:400">(untuk jarak delivery)</span></label>
+                  <select id="p-lokasi">
+                    ${AREA_LOCATIONS.map(a => `<option value="${a.id}" ${curMerchAreaId === a.id ? 'selected' : ''}>${escHtml(a.name)} — ${escHtml(a.province)}</option>`).join('')}
+                  </select>
+                </div>
+              ` : ''}
+
+              ${isCust ? `
+                <div class="field">
+                  <label for="p-area">Area / kota pengantaran default</label>
+                  <select id="p-area">
+                    ${cLoc.areaId === 'gps' ? `<option value="gps" selected>${escHtml(cLoc.name)}</option>` : ''}
+                    ${AREA_LOCATIONS.map(a => `<option value="${a.id}" ${cLoc.areaId === a.id ? 'selected' : ''}>${escHtml(a.name)} — ${escHtml(a.province)}</option>`).join('')}
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="p-telp">Nomor telepon / WhatsApp</label>
+                  <input id="p-telp" type="text" placeholder="08xxxxxxxxxx" value="${escHtml(state.delivery.telp)}">
+                </div>
+                <div class="field">
+                  <label for="p-alamat">Alamat pengantaran default</label>
+                  <input id="p-alamat" type="text" placeholder="Alamat lengkap pengantaran" value="${escHtml(state.delivery.alamat)}">
+                </div>
+              ` : ''}
+
+              ${isKons ? `
+                <div class="field">
+                  <label for="p-bidang">Bidang keahlian konsultan</label>
+                  <select id="p-bidang">
+                    ${bidangList.map(b => `<option value="${b}" ${curBidang === b ? 'selected' : ''}>${b}</option>`).join('')}
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="p-tarif">Tarif default per sesi (Rp)</label>
+                  <input id="p-tarif" type="number" min="50000" value="${user.tarif || 150000}">
+                </div>
+                <div class="field">
+                  <label for="p-bio">Bio singkat konsultan</label>
+                  <input id="p-bio" type="text" placeholder="Contoh: 5+ tahun mendampingi UMKM kuliner & pemasaran digital" value="${escHtml(user.bio || '')}">
+                </div>
+              ` : ''}
+
+              <button type="submit" class="btn" style="margin-top:4px">Simpan Perubahan</button>
+            </form>
+
+            ${!isOwner && !isKons ? `
+              <div style="margin-top:20px;padding-top:16px;border-top:1px solid var(--line)">
+                <b>Ingin mengelola usaha sendiri?</b>
+                <div class="muted" style="font-size:12px;margin:4px 0 12px">Aktifkan akun Pemilik Usaha untuk membuka Kasir (POS), Manajemen Stok, Pesanan Masuk, dan Laporan Pendapatan.</div>
+                <button type="button" class="btn g s" onclick="openBusinessModal()">+ Daftarkan Usaha Saya</button>
+              </div>
+            ` : ''}
+          </div>
+
+          <div style="display:flex;flex-direction:column;gap:16px">
+            <div class="card">
+              <b style="font-size:16px">Keamanan Akun (Ubah Kata Sandi)</b>
+              <div id="pw-msg"></div>
+              <form class="auth-form" onsubmit="savePasswordForm(event)" novalidate>
+                <div class="field">
+                  <label for="pw-old">Kata sandi saat ini</label>
+                  <input id="pw-old" type="password" placeholder="Masukkan kata sandi lama" required>
+                </div>
+                <div class="field">
+                  <label for="pw-new">Kata sandi baru</label>
+                  <input id="pw-new" type="password" placeholder="Minimal 6 karakter" required>
+                </div>
+                <div class="field">
+                  <label for="pw-cfm">Konfirmasi kata sandi baru</label>
+                  <input id="pw-cfm" type="password" placeholder="Ulangi kata sandi baru" required>
+                </div>
+                <button type="submit" class="btn g" style="margin-top:4px">Perbarui Kata Sandi</button>
+              </form>
+            </div>
+
+            <div class="card">
+              <b style="font-size:16px">Preferensi Aplikasi</b>
+              <div style="margin-top:10px">
+                <label class="switch-row">
+                  <div>
+                    <b>Latar belakang tematik</b>
+                    <div class="muted" style="font-size:12px">Tampilkan background sesuai jenis usaha / akun di Beranda &amp; Dashboard</div>
+                  </div>
+                  <input type="checkbox" ${state.settings.themeBg !== false ? 'checked' : ''} onchange="togglePref('themeBg',this.checked)">
+                </label>
+                <label class="switch-row">
+                  <div>
+                    <b>Notifikasi aksi (Toast)</b>
+                    <div class="muted" style="font-size:12px">Tampilkan pemberitahuan singkat saat menambah item atau memperbarui data</div>
+                  </div>
+                  <input type="checkbox" ${state.settings.notifications !== false ? 'checked' : ''} onchange="togglePref('notifications',this.checked)">
+                </label>
+              </div>
+              <div class="row" style="justify-content:space-between;margin-top:16px;padding-top:14px;border-top:1px solid var(--line)">
+                <button type="button" class="btn g s" onclick="resetCartOnly()">Kosongkan Keranjang</button>
+                <button type="button" class="btn danger s" onclick="logout()">Keluar dari Akun</button>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="row" style="justify-content:space-between;margin:0">
+                <b style="font-size:16px">Database Supabase (Cloud)</b>
+                <span class="tag ${sbReady ? 'live' : 'w'}">${sbReady ? '● Terkonfigurasi' : 'Mode Lokal'}</span>
+              </div>
+              <div class="muted" style="font-size:12px;margin-top:4px">
+                Jalankan <code>supabase/schema.sql</code> di SQL Editor Supabase, lalu masukkan Project URL &amp; Anon Key di bawah (atau isi di <code>supabase/config.js</code>).
+              </div>
+              <div id="sb-msg"></div>
+              <form class="auth-form" onsubmit="saveSupabaseForm(event)" novalidate>
+                <div class="field">
+                  <label for="sb-url">Supabase Project URL</label>
+                  <input id="sb-url" type="url" placeholder="https://xxxxxxxxxxxx.supabase.co" value="${escHtml(sbCfg.url)}">
+                </div>
+                <div class="field">
+                  <label for="sb-key">Supabase Anon Public Key</label>
+                  <input id="sb-key" type="password" placeholder="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..." value="${escHtml(sbCfg.anonKey)}">
+                </div>
+                <label style="display:flex;align-items:center;gap:8px;font-size:13px;cursor:pointer">
+                  <input id="sb-auto" type="checkbox" style="width:auto;padding:0" ${sbCfg.autoSync !== false ? 'checked' : ''}>
+                  <span>Sinkronkan perubahan data otomatis ke Supabase</span>
+                </label>
+                <div class="row" style="margin-top:4px;gap:8px">
+                  <button type="submit" class="btn s">Simpan &amp; Uji Koneksi</button>
+                  <button type="button" class="btn g s" ${sbReady ? '' : 'disabled'} onclick="pushToSupabase()">↑ Upload ke Supabase</button>
+                  <button type="button" class="btn g s" ${sbReady ? '' : 'disabled'} onclick="pullFromSupabase()">↓ Ambil dari Supabase</button>
+                </div>
+              </form>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    if (initLayout('pengaturan')) {
+      render();
+    }
+  </script>
+</body>
+</html>

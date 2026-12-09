@@ -1,0 +1,496 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Rekomendasi Jenis Usaha - UsahaCerdas</title>
+  <link rel="icon" type="image/svg+xml" href="assets/logo.svg">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <aside>
+    <a class="brand" href="index.html">
+      <img class="logo" src="assets/logo.svg" alt="Logo UsahaCerdas">
+      <div><b>UsahaCerdas</b><small>Platform Pendamping Usaha</small></div>
+    </a>
+    <nav id="nav"></nav>
+  </aside>
+
+  <div class="wrap">
+    <header>
+      <input id="global-search" placeholder="Cari menu, produk, atau jasa...">
+      <div class="hr">
+        <a href="keranjang.html">🛒 Keranjang (<span id="cc">0</span>)</a>
+        <span>Profil</span>
+      </div>
+    </header>
+    <main id="main"></main>
+  </div>
+
+  <div id="t" class="toast"></div>
+
+  <script src="supabase/config.js"></script>
+  <script src="supabase/client.js"></script>
+  <script src="app.js"></script>
+  <script>
+    const CATEGORIES = [
+      {
+        id: 'kopi',
+        n: 'Kedai Kopi',
+        m: 'Rp25–50 juta',
+        baseDemand: 76,
+        match: tags => tags.amenity === 'cafe' || tags.shop === 'coffee',
+        demandBonus: d => Math.min(12, d.edu * 3 + d.bank * 2),
+        tip: 'Fokus pada kopi susu kekinian, tempat duduk nyaman, atau konsep grab-and-go.'
+      },
+      {
+        id: 'laundry',
+        n: 'Laundry',
+        m: 'Rp15–35 juta',
+        baseDemand: 75,
+        match: tags => tags.shop === 'laundry' || tags.shop === 'dry_cleaning',
+        demandBonus: d => Math.min(12, d.edu * 3 + d.health * 2 + 4),
+        tip: 'Tawarkan layanan antar-jemput dan paket ekspres untuk warga serta pekerja sekitar.'
+      },
+      {
+        id: 'kuliner',
+        n: 'Makanan Siap Saji',
+        m: 'Rp5–20 juta',
+        baseDemand: 78,
+        match: tags =>
+          tags.amenity === 'restaurant' ||
+          tags.amenity === 'fast_food' ||
+          tags.amenity === 'food_court' ||
+          tags.shop === 'bakery',
+        demandBonus: d => Math.min(12, d.edu * 2 + d.bank * 2 + d.market * 3),
+        tip: 'Sediakan paket makan siang hemat dan menu cepat saji untuk jam sibuk.'
+      },
+      {
+        id: 'minimarket',
+        n: 'Minimarket / Kelontong',
+        m: 'Rp30–70 juta',
+        baseDemand: 74,
+        match: tags =>
+          tags.shop === 'convenience' ||
+          tags.shop === 'supermarket' ||
+          tags.shop === 'general',
+        demandBonus: d => Math.min(10, d.edu * 2 + d.health * 2 + 3),
+        tip: 'Lengkapi kebutuhan harian, galon/gas, dan pembayaran digital (QRIS & PPOB).'
+      },
+      {
+        id: 'salon',
+        n: 'Barbershop / Salon',
+        m: 'Rp12–30 juta',
+        baseDemand: 72,
+        match: tags => tags.shop === 'hairdresser' || tags.shop === 'beauty',
+        demandBonus: d => Math.min(10, d.edu * 2 + d.bank * 2 + 2),
+        tip: 'Tonjolkan kebersihan, sistem antrean online, dan paket potong + perawatan.'
+      },
+      {
+        id: 'apotek',
+        n: 'Apotek / Toko Kesehatan',
+        m: 'Rp40–85 juta',
+        baseDemand: 73,
+        match: tags => tags.amenity === 'pharmacy',
+        demandBonus: d => Math.min(12, d.health * 4 + d.market * 2),
+        tip: 'Sediakan obat harian, vitamin, alat kesehatan dasar, dan layanan konsultasi cepat.'
+      }
+    ];
+
+    const OVERPASS_URLS = [
+      'https://overpass-api.de/api/interpreter',
+      'https://overpass.kumi.systems/api/interpreter'
+    ];
+
+    let radius = 1000;
+    let recI = null;
+    let loading = false;
+    let dataSource = 'live'; // 'live' | 'fallback'
+    let lastUpdated = null;
+    let rankedList = [];
+    let summary = { totalCompetitors: 0, demandCount: 0, busiest: '—', widest: '—' };
+
+    function haversineMeters(lat1, lon1, lat2, lon2) {
+      const R = 6371000;
+      const toRad = d => (d * Math.PI) / 180;
+      const dLat = toRad(lat2 - lat1);
+      const dLon = toRad(lon2 - lon1);
+      const a =
+        Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+        Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) * Math.sin(dLon / 2);
+      return Math.round(2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)));
+    }
+
+    function seedVal(lat, lon, salt) {
+      const v = Math.abs(Math.sin(lat * 19.13 + lon * 47.71 + salt * 7.31) * 43758.5453);
+      return v - Math.floor(v);
+    }
+
+    function competitionStatus(count) {
+      if (count === 0) return { label: 'Celah terbuka', tag: '', delta: 14, desc: 'Belum ada pesaing sejenis terdeteksi — celah pasar sangat terbuka.' };
+      if (count <= 2) return { label: 'Persaingan rendah', tag: '', delta: 9, desc: `Hanya ${count} pesaing sejenis ditemukan — permintaan sudah ada dengan ruang tumbuh besar.` };
+      if (count <= 5) return { label: 'Persaingan sedang', tag: 'w', delta: 1, desc: `Terdapat ${count} pesaing sejenis — peluang tetap bagus dengan diferensiasi produk/harga.` };
+      if (count <= 10) return { label: 'Persaingan ketat', tag: 'w', delta: -8, desc: `Terdapat ${count} pesaing sejenis — butuh konsep unik, promosi aktif, dan layanan unggul.` };
+      return { label: 'Pasar padat', tag: 'r', delta: -15, desc: `Terdapat ${count} pesaing sejenis — pasar sudah padat sehingga perlu inovasi kuat.` };
+    }
+
+    function scoreTag(score) {
+      if (score >= 85) return { t: 'Peluang tinggi', cls: '' };
+      if (score >= 74) return { t: 'Potensi baik', cls: '' };
+      if (score >= 62) return { t: 'Perlu diferensiasi', cls: 'w' };
+      return { t: 'Persaingan tinggi', cls: 'r' };
+    }
+
+    function buildRecommendationsFromElements(loc, elements, source) {
+      const demand = { edu: 0, health: 0, bank: 0, market: 0, total: 0 };
+      const byCat = {};
+      CATEGORIES.forEach(c => (byCat[c.id] = []));
+
+      const seenNames = new Set();
+      elements.forEach(el => {
+        const tags = el.tags || {};
+        const lat = typeof el.lat === 'number' ? el.lat : el.center && el.center.lat;
+        const lon = typeof el.lon === 'number' ? el.lon : el.center && el.center.lon;
+        if (typeof lat !== 'number' || typeof lon !== 'number') return;
+
+        const am = tags.amenity || '';
+        if (am === 'school' || am === 'university' || am === 'college') {
+          demand.edu++;
+          demand.total++;
+        } else if (am === 'hospital' || am === 'clinic') {
+          demand.health++;
+          demand.total++;
+        } else if (am === 'bank') {
+          demand.bank++;
+          demand.total++;
+        } else if (am === 'marketplace') {
+          demand.market++;
+          demand.total++;
+        }
+
+        const matched = CATEGORIES.find(c => c.match(tags));
+        if (!matched) return;
+
+        const dist = haversineMeters(loc.lat, loc.lon, lat, lon);
+        const rawName = tags.name || tags.brand || `${matched.n} (${tags.amenity || tags.shop || 'sekitar'})`;
+        const dedupKey = matched.id + '|' + rawName.toLowerCase() + '|' + Math.round(dist / 40);
+        if (seenNames.has(dedupKey)) return;
+        seenNames.add(dedupKey);
+
+        byCat[matched.id].push({
+          name: rawName,
+          dist,
+          address: tags['addr:street'] || ''
+        });
+      });
+
+      const locBoost = Math.round(((loc.score || 75) - 75) * 0.35);
+      const list = CATEGORIES.map(cat => {
+        const competitors = byCat[cat.id].sort((a, b) => a.dist - b.dist);
+        const count = competitors.length;
+        const comp = competitionStatus(count);
+        const dBonus = cat.demandBonus(demand);
+        const rawScore = cat.baseDemand + locBoost + dBonus + comp.delta;
+        const s = Math.max(42, Math.min(97, Math.round(rawScore)));
+        const st = scoreTag(s);
+
+        const reasons = [comp.desc];
+        if (demand.edu > 0) {
+          reasons.push(`Terdeteksi ${demand.edu} sekolah/kampus di radius ${radius >= 1000 ? radius / 1000 + ' km' : radius + ' m'} yang mendukung trafik harian.`);
+        }
+        if (demand.health > 0 || demand.bank > 0 || demand.market > 0) {
+          reasons.push(`Terdapat ${demand.health + demand.bank + demand.market} fasilitas umum (klinik/bank/pasar) sebagai pusat keramaian sekitar.`);
+        }
+        reasons.push('Saran strategi: ' + cat.tip);
+
+        return {
+          id: cat.id,
+          n: cat.n,
+          s,
+          t: st.t,
+          tCls: st.cls,
+          m: cat.m,
+          count,
+          compLabel: comp.label,
+          compTag: comp.tag,
+          competitors,
+          a: reasons
+        };
+      }).sort((a, b) => b.s - a.s || a.count - b.count);
+
+      const totalCompetitors = list.reduce((acc, item) => acc + item.count, 0);
+      const busiestObj = [...list].sort((a, b) => b.count - a.count)[0];
+      const widestObj = [...list].sort((a, b) => a.count - b.count || b.s - a.s)[0];
+
+      summary = {
+        totalCompetitors,
+        demandCount: demand.total,
+        busiest: busiestObj ? `${busiestObj.n} (${busiestObj.count})` : '—',
+        widest: widestObj ? `${widestObj.n} (${widestObj.count})` : '—'
+      };
+      rankedList = list;
+      dataSource = source;
+      lastUpdated = new Date().toLocaleTimeString('id-ID');
+
+      if (list.length) {
+        state.lastRecommendation = {
+          locationName: loc.name,
+          name: list[0].n,
+          score: list[0].s,
+          competitors: list[0].count,
+          updatedAt: new Date().toISOString()
+        };
+        saveState(state);
+      }
+    }
+
+    function buildOfflineFallbackElements(loc) {
+      const elements = [];
+      const radiusFactor = radius / 1000;
+      const defs = [
+        { key: 'amenity', val: 'cafe', label: 'Kedai Kopi' },
+        { key: 'shop', val: 'laundry', label: 'Laundry' },
+        { key: 'amenity', val: 'restaurant', label: 'Rumah Makan' },
+        { key: 'shop', val: 'convenience', label: 'Minimarket' },
+        { key: 'shop', val: 'hairdresser', label: 'Barbershop' },
+        { key: 'amenity', val: 'pharmacy', label: 'Apotek' }
+      ];
+
+      defs.forEach((d, idx) => {
+        const s = seedVal(loc.lat, loc.lon, idx + 1);
+        const count = Math.round(s * 7 * radiusFactor);
+        for (let i = 0; i < count; i++) {
+          const a = seedVal(loc.lat, loc.lon, idx * 20 + i + 3) * Math.PI * 2;
+          const distDeg = (0.0012 + seedVal(loc.lat, loc.lon, idx * 30 + i + 5) * 0.0065) * radiusFactor;
+          const tags = { name: `${d.label} ${loc.name} #${i + 1}` };
+          tags[d.key] = d.val;
+          elements.push({
+            lat: loc.lat + Math.cos(a) * distDeg,
+            lon: loc.lon + Math.sin(a) * distDeg,
+            tags
+          });
+        }
+      });
+
+      const eduCount = Math.max(1, Math.round(seedVal(loc.lat, loc.lon, 99) * 5 * radiusFactor));
+      for (let i = 0; i < eduCount; i++) {
+        elements.push({
+          lat: loc.lat + 0.002 * (i + 1),
+          lon: loc.lon + 0.0015,
+          tags: { amenity: 'school', name: 'Sekolah Sekitar #' + (i + 1) }
+        });
+      }
+      return elements;
+    }
+
+    async function fetchOverpassPOIs(lat, lon, rad) {
+      if (typeof fetch !== 'function') return null;
+      const query = `[out:json][timeout:10];(nwr(around:${rad},${lat},${lon})["amenity"~"^(cafe|restaurant|fast_food|food_court|pharmacy|school|university|college|hospital|clinic|bank|marketplace)$"];nwr(around:${rad},${lat},${lon})["shop"~"^(laundry|dry_cleaning|convenience|supermarket|general|hairdresser|beauty|coffee|bakery)$"];);out center tags 200;`;
+
+      for (const endpoint of OVERPASS_URLS) {
+        const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+        const timer = controller ? setTimeout(() => controller.abort(), 9000) : null;
+        try {
+          const res = await fetch(endpoint, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' },
+            body: 'data=' + encodeURIComponent(query),
+            signal: controller ? controller.signal : undefined
+          });
+          if (timer) clearTimeout(timer);
+          if (res.ok) {
+            const json = await res.json();
+            if (json && Array.isArray(json.elements)) {
+              return json.elements;
+            }
+          }
+        } catch (e) {
+          if (timer) clearTimeout(timer);
+        }
+      }
+      return null;
+    }
+
+    function getCacheKey(loc, rad) {
+      return `uc_overpass_${loc.lat.toFixed(4)}_${loc.lon.toFixed(4)}_${rad}`;
+    }
+
+    async function loadRealtimeRecommendations(forceRefresh) {
+      const loc = getSelectedLocation();
+      const cacheKey = getCacheKey(loc, radius);
+      recI = null;
+
+      if (!forceRefresh && typeof sessionStorage !== 'undefined') {
+        try {
+          const cached = JSON.parse(sessionStorage.getItem(cacheKey) || 'null');
+          if (cached && Date.now() - cached.ts < 5 * 60 * 1000 && Array.isArray(cached.elements)) {
+            buildRecommendationsFromElements(loc, cached.elements, cached.source || 'live');
+            loading = false;
+            render();
+            return;
+          }
+        } catch (e) {}
+      }
+
+      loading = true;
+      render();
+
+      const liveElements = await fetchOverpassPOIs(loc.lat, loc.lon, radius);
+      if (liveElements !== null) {
+        buildRecommendationsFromElements(loc, liveElements, 'live');
+        if (typeof sessionStorage !== 'undefined') {
+          try {
+            sessionStorage.setItem(cacheKey, JSON.stringify({ ts: Date.now(), source: 'live', elements: liveElements }));
+          } catch (e) {}
+        }
+      } else {
+        const fallback = buildOfflineFallbackElements(loc);
+        buildRecommendationsFromElements(loc, fallback, 'fallback');
+      }
+
+      loading = false;
+      render();
+    }
+
+    function changeRadius(r) {
+      if (radius === r && !loading) return;
+      radius = r;
+      loadRealtimeRecommendations(false);
+    }
+
+    function openRec(i) {
+      recI = i;
+      render();
+    }
+
+    function closeRec() {
+      recI = null;
+      render();
+    }
+
+    function render() {
+      const hasBiz = userHasBusiness(getCurrentUser());
+      const loc = getSelectedLocation();
+      const radLabel = radius >= 1000 ? radius / 1000 + ' km' : radius + ' m';
+      const statusBadge = loading
+        ? '<span class="tag w">● Memindai pesaing real-time...</span>'
+        : dataSource === 'live'
+          ? `<span class="tag live">● Data Real-Time OSM • ${lastUpdated || ''}</span>`
+          : `<span class="tag w">● Mode Estimasi Lokal • ${lastUpdated || ''}</span>`;
+
+      document.getElementById('main').innerHTML = `
+        <div class="row" style="justify-content:space-between;margin:0;align-items:flex-start">
+          <div>
+            <h1 class="pg">Rekomendasi Jenis Usaha</h1>
+            <div class="muted">Peringkat peluang usaha dihitung secara real-time berdasarkan jumlah pesaing dan keramaian di sekitar lokasi pilihanmu.</div>
+          </div>
+          ${statusBadge}
+        </div>
+
+        <div class="card row" style="justify-content:space-between;margin-top:18px">
+          <div>
+            <span class="muted">Lokasi analisis</span><br>
+            <b>${escHtml(loc.displayName || loc.name)}</b>
+            <span class="tag" style="margin-left:6px">Skor lokasi ${loc.score}/100</span>
+            <div class="muted" style="font-size:12px;margin-top:2px">Koordinat: ${loc.lat.toFixed(5)}, ${loc.lon.toFixed(5)} • Radius analisis: ${radLabel}</div>
+          </div>
+          <div class="row" style="margin:0;gap:8px">
+            <button class="btn g s" ${loading ? 'disabled' : ''} onclick="loadRealtimeRecommendations(true)">↻ Segarkan</button>
+            <a class="btn g s" href="analisis-lokasi.html">Ubah lokasi</a>
+          </div>
+        </div>
+
+        <div class="tabs">
+          ${[500, 1000, 2000]
+            .map(r => `<button class="${radius === r ? 'on' : ''}" onclick="changeRadius(${r})">Radius ${r >= 1000 ? r / 1000 + ' km' : r + ' m'}</button>`)
+            .join('')}
+        </div>
+
+        ${loading
+          ? `<div class="card empty">
+               <h3>Memindai Pesaing di Sekitar ${escHtml(loc.name)}...</h3>
+               <p class="muted">Mengambil data usaha pesaing dan titik keramaian dalam radius ${radLabel} dari OpenStreetMap.</p>
+             </div>`
+          : `
+            <div class="g4">
+              ${stat('Pesaing terdeteksi (' + radLabel + ')', summary.totalCompetitors + ' usaha')}
+              ${stat('Peluang paling terbuka', escHtml(summary.widest))}
+              ${stat('Kategori paling padat', escHtml(summary.busiest))}
+              ${stat('Titik keramaian sekitar', summary.demandCount + ' lokasi')}
+            </div>
+
+            <h3>Peringkat rekomendasi real-time</h3>
+            <div class="muted" style="margin-top:-8px">Semakin sedikit pesaing sejenis dan semakin tinggi keramaian sekitar, semakin tinggi skor peluangnya. Klik kartu untuk melihat daftar pesaing.</div>
+
+            <div class="g3" style="margin-top:14px">
+              ${rankedList.map((r, i) => `
+                <div class="card rcard" onclick="openRec(${i})">
+                  <div class="row" style="justify-content:space-between;margin:0">
+                    <span class="muted">0${i + 1}</span>
+                    <span class="tag ${r.compTag}">${r.count} pesaing</span>
+                  </div>
+                  <b style="font-size:17px;display:block;margin-top:4px">${escHtml(r.n)}</b>
+                  <div style="margin:6px 0">
+                    <span class="tag ${r.tCls}">${escHtml(r.t)}</span>
+                    <span class="muted" style="font-size:12px;margin-left:6px">${escHtml(r.compLabel)}</span>
+                  </div>
+                  <div class="row" style="justify-content:space-between;margin-top:8px"><span class="muted">Skor peluang</span><b>${r.s}/100</b></div>
+                  <div class="bar" style="margin-top:6px"><i style="width:${r.s}%"></i></div>
+                  <div class="muted" style="margin-top:12px">Estimasi modal awal</div>
+                  <b>${escHtml(r.m)}</b>
+                  <div class="row">
+                    <button class="btn g s" onclick="event.stopPropagation();openRec(${i})">Lihat Detail & Pesaing →</button>
+                  </div>
+                </div>
+              `).join('')}
+            </div>
+          `}
+
+        ${recI !== null && rankedList[recI] ? `
+          <div class="modal" onclick="if(event.target===this)closeRec()">
+            <div class="card mbox">
+              <div class="row" style="justify-content:space-between;margin:0">
+                <b style="font-size:18px">${escHtml(rankedList[recI].n)}</b>
+                <button class="btn g s" onclick="closeRec()">✕ Tutup</button>
+              </div>
+              <div class="muted" style="margin-top:6px">
+                Skor peluang <b>${rankedList[recI].s}/100</b> • ${rankedList[recI].count} pesaing di radius ${radLabel} • Modal ${escHtml(rankedList[recI].m)}
+              </div>
+
+              <h3 style="font-size:15px;margin-top:18px">Analisis peluang di ${escHtml(loc.name)}</h3>
+              <ul style="margin:8px 0;padding-left:20px">
+                ${rankedList[recI].a.map(x => `<li>${escHtml(x)}</li>`).join('')}
+              </ul>
+
+              <h3 style="font-size:15px;margin-top:18px">Pesaing sejenis terdeteksi (${rankedList[recI].count})</h3>
+              ${rankedList[recI].competitors.length
+                ? `<div style="max-height:190px;overflow:auto;border:1px solid var(--line);border-radius:10px;padding:0 12px">
+                     ${rankedList[recI].competitors.slice(0, 15).map(c => `
+                       <div class="item" style="padding:9px 0">
+                         <div>
+                           <b>${escHtml(c.name)}</b>
+                           ${c.address ? `<div class="muted" style="font-size:12px">${escHtml(c.address)}</div>` : ''}
+                         </div>
+                         <span class="tag">${c.dist >= 1000 ? (c.dist / 1000).toFixed(2) + ' km' : c.dist + ' m'}</span>
+                       </div>
+                     `).join('')}
+                   </div>`
+                : `<div class="alert ok" style="margin-top:8px">Belum ada pesaing <b>${escHtml(rankedList[recI].n)}</b> terdeteksi dalam radius ${radLabel} — celah pasar sangat terbuka!</div>`}
+
+              <div class="row" style="margin-top:18px">
+                ${hasBiz
+                  ? `<a class="btn" href="etalase.html">Lihat Etalase Menu →</a>`
+                  : `<a class="btn" href="etalase.html">Lihat Paket Konsultasi →</a><button class="btn g" onclick="closeRec();openBusinessModal()">Daftarkan Usaha Ini</button>`}
+              </div>
+            </div>
+          </div>
+        ` : ''}
+      `;
+    }
+
+    if (initLayout('rek', { allowedRoles: ['pemilik', 'calon'], featureName: 'Rekomendasi Usaha' })) {
+      loadRealtimeRecommendations(false);
+    }
+  </script>
+</body>
+</html>

@@ -1,0 +1,241 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Permintaan Konsultasi - UsahaCerdas</title>
+  <link rel="icon" type="image/svg+xml" href="assets/logo.svg">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <aside>
+    <a class="brand" href="index.html">
+      <img class="logo" src="assets/logo.svg" alt="Logo UsahaCerdas">
+      <div><b>UsahaCerdas</b><small>Platform Pendamping Usaha</small></div>
+    </a>
+    <nav id="nav"></nav>
+  </aside>
+
+  <div class="wrap">
+    <header>
+      <input id="global-search" placeholder="Cari permintaan sesi atau klien...">
+      <div class="hr">
+        <a href="permintaan-konsultasi.html">📅 Permintaan Sesi</a>
+        <span>Profil</span>
+      </div>
+    </header>
+    <main id="main"></main>
+  </div>
+
+  <div id="t" class="toast"></div>
+
+  <script src="app.js"></script>
+  <script>
+    let tab = 'Semua';
+    let modalMode = null; // 'accept' | 'complete'
+    let activeBookingId = null;
+
+    function refreshNavBadge() {
+      const pending = getConsultantBookings().filter(c => c.status === 'Menunggu').length;
+      const link = document.querySelector('nav a[href="permintaan-konsultasi.html"]');
+      if (link) {
+        link.innerHTML =
+          'Permintaan Konsultasi' +
+          (pending > 0 ? ` <span class="tag" style="margin-left:4px;padding:1px 7px;font-size:11px">${pending}</span>` : '');
+      }
+    }
+
+    function openActionModal(mode, id) {
+      modalMode = mode;
+      activeBookingId = id;
+      render();
+    }
+
+    function closeActionModal() {
+      modalMode = null;
+      activeBookingId = null;
+      render();
+    }
+
+    function submitAccept(e) {
+      e.preventDefault();
+      const schedule = document.getElementById('a-sched').value.trim();
+      const meetLink = document.getElementById('a-link').value.trim();
+      updateConsultation(activeBookingId, b => {
+        b.status = 'Terjadwal';
+        b.schedule = schedule || b.schedule || 'Sesuai kesepakatan';
+        b.meetLink = meetLink || 'https://meet.google.com/usahacerdas-sesi';
+      });
+      toast('Permintaan konsultasi diterima & dijadwalkan!');
+      refreshNavBadge();
+      closeActionModal();
+    }
+
+    function submitComplete(e) {
+      e.preventDefault();
+      const notes = document.getElementById('c-notes').value.trim();
+      updateConsultation(activeBookingId, b => {
+        b.status = 'Selesai';
+        b.notes = notes || 'Sesi konsultasi telah selesai dilaksanakan.';
+        b.completedAt = new Date().toISOString();
+      });
+      toast('Sesi selesai & catatan hasil dikirim ke klien!');
+      refreshNavBadge();
+      closeActionModal();
+    }
+
+    function rejectBooking(id) {
+      updateConsultation(id, b => {
+        b.status = 'Ditolak';
+      });
+      toast('Permintaan konsultasi ditolak');
+      refreshNavBadge();
+      render();
+    }
+
+    function badgeCls(st) {
+      if (st === 'Selesai') return 'live';
+      if (st === 'Ditolak') return 'r';
+      if (st === 'Menunggu') return 'w';
+      return '';
+    }
+
+    function renderModal(bookings) {
+      if (!modalMode || !activeBookingId) return '';
+      const b = bookings.find(x => x.id === activeBookingId);
+      if (!b) return '';
+
+      if (modalMode === 'accept') {
+        return `
+          <div class="modal" onclick="if(event.target===this)closeActionModal()">
+            <div class="card mbox">
+              <div class="row" style="justify-content:space-between;margin:0">
+                <b style="font-size:18px">Terima &amp; Jadwalkan Sesi</b>
+                <button class="btn g s" onclick="closeActionModal()">✕ Tutup</button>
+              </div>
+              <div class="muted" style="margin-top:6px">Klien: <b>${escHtml(b.clientName)}</b> • ${escHtml(b.serviceTitle)}</div>
+              <form class="auth-form" onsubmit="submitAccept(event)">
+                <div class="field">
+                  <label for="a-sched">Jadwal sesi yang disepakati</label>
+                  <input id="a-sched" type="text" value="${escHtml(b.schedule || 'Besok, 10.00 WIB')}" required>
+                </div>
+                <div class="field">
+                  <label for="a-link">Link meeting online (Zoom / Google Meet)</label>
+                  <input id="a-link" type="url" value="${escHtml(b.meetLink || 'https://meet.google.com/uc-' + b.id.slice(-4))}">
+                </div>
+                <div class="row" style="justify-content:flex-end;margin-top:6px">
+                  <button type="button" class="btn g s" onclick="closeActionModal()">Batal</button>
+                  <button type="submit" class="btn s">Konfirmasi Jadwal</button>
+                </div>
+              </form>
+            </div>
+          </div>
+        `;
+      }
+
+      return `
+        <div class="modal" onclick="if(event.target===this)closeActionModal()">
+          <div class="card mbox">
+            <div class="row" style="justify-content:space-between;margin:0">
+              <b style="font-size:18px">Selesaikan Sesi &amp; Kirim Catatan</b>
+              <button class="btn g s" onclick="closeActionModal()">✕ Tutup</button>
+            </div>
+            <div class="muted" style="margin-top:6px">Catatan rekomendasi ini akan langsung terlihat di akun klien <b>${escHtml(b.clientName)}</b>.</div>
+            <form class="auth-form" onsubmit="submitComplete(event)">
+              <div class="field">
+                <label for="c-notes">Ringkasan &amp; rekomendasi konsultasi</label>
+                <textarea id="c-notes" rows="4" style="font:inherit;padding:10px 14px;border:1px solid var(--line);border-radius:8px;width:100%" placeholder="Tulis poin evaluasi, saran strategi, dan langkah lanjutan untuk klien...">${escHtml(b.notes || '')}</textarea>
+              </div>
+              <div class="row" style="justify-content:flex-end;margin-top:6px">
+                <button type="button" class="btn g s" onclick="closeActionModal()">Batal</button>
+                <button type="submit" class="btn s">Simpan &amp; Tandai Selesai ✓</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      `;
+    }
+
+    function render() {
+      const bookings = [...getConsultantBookings()].reverse();
+      const menunggu = bookings.filter(b => b.status === 'Menunggu').length;
+      const terjadwal = bookings.filter(b => b.status === 'Terjadwal').length;
+      const selesai = bookings.filter(b => b.status === 'Selesai').length;
+      const list = bookings.filter(b => tab === 'Semua' || b.status === tab);
+
+      document.getElementById('main').innerHTML = `
+        <div class="row" style="justify-content:space-between;margin:0;align-items:flex-start">
+          <div>
+            <h1 class="pg">Permintaan Konsultasi</h1>
+            <div class="muted">Terima jadwal sesi dari pelaku UMKM maupun calon pengusaha, lalu kirim catatan hasil konsultasi.</div>
+          </div>
+          <button class="btn g s" onclick="render()">↻ Segarkan</button>
+        </div>
+
+        <div class="g4" style="margin-top:18px">
+          ${stat('Total permintaan', bookings.length)}
+          ${stat('Menunggu', menunggu)}
+          ${stat('Terjadwal', terjadwal)}
+          ${stat('Selesai', selesai)}
+        </div>
+
+        <div class="tabs">
+          ${['Semua', 'Menunggu', 'Terjadwal', 'Selesai', 'Ditolak']
+            .map(k => `<button class="${tab === k ? 'on' : ''}" onclick="tab='${k}';render()">${k}</button>`)
+            .join('')}
+        </div>
+
+        ${list.length
+          ? list.map(b => `
+              <div class="card" style="margin-bottom:14px">
+                <div class="row" style="justify-content:space-between;margin:0">
+                  <div>
+                    <b style="font-size:16px">${escHtml(b.serviceTitle)}</b>
+                    <div class="muted" style="font-size:12px">
+                      Kode: ${escHtml(b.id)} • Klien: <b>${escHtml(b.clientName)}</b>${b.clientUsaha ? ' (' + escHtml(b.clientUsaha) + ')' : ''} • ${new Date(b.createdAt).toLocaleString('id-ID')}
+                    </div>
+                  </div>
+                  <span class="tag ${badgeCls(b.status)}">${escHtml(b.status)}</span>
+                </div>
+
+                <div style="margin-top:10px">
+                  <div class="item"><span class="muted">Jadwal diinginkan</span><b>${escHtml(b.schedule || 'Fleksibel')}</b></div>
+                  <div class="item"><span class="muted">Topik / pertanyaan klien</span><span style="text-align:right">${escHtml(b.topic || 'Konsultasi umum usaha')}</span></div>
+                  <div class="item"><span class="muted">Durasi &amp; tarif</span><b class="price">${b.durasi || 60} menit • ${rp(b.tarif || 0)}</b></div>
+                  ${b.meetLink ? `<div class="item"><span class="muted">Link meeting</span><a href="${escHtml(b.meetLink)}" target="_blank" rel="noopener" style="color:var(--blue);font-weight:600">${escHtml(b.meetLink)}</a></div>` : ''}
+                  ${b.notes ? `<div class="alert ok" style="margin-top:8px"><b>Catatan hasil:</b> ${escHtml(b.notes)}</div>` : ''}
+                </div>
+
+                <div class="row" style="justify-content:flex-end;margin-top:12px">
+                  ${b.status === 'Menunggu'
+                    ? `<button class="btn danger s" onclick="rejectBooking('${escHtml(b.id)}')">Tolak</button>
+                       <button class="btn s" onclick="openActionModal('accept','${escHtml(b.id)}')">Terima &amp; Jadwalkan</button>`
+                    : ''}
+                  ${b.status === 'Terjadwal'
+                    ? `<button class="btn s" onclick="openActionModal('complete','${escHtml(b.id)}')">Tulis Catatan &amp; Selesaikan ✓</button>`
+                    : ''}
+                </div>
+              </div>
+            `).join('')
+          : `<div class="card empty">
+               <h3>${bookings.length ? 'Tidak Ada Permintaan di Status Ini' : 'Belum Ada Permintaan Konsultasi'}</h3>
+               <p class="muted">${bookings.length
+                 ? 'Pilih tab status lain untuk melihat daftar sesi.'
+                 : 'Saat pemilik usaha atau calon pengusaha memesan layananmu di menu Konsultasi, permintaan akan muncul di sini.'}</p>
+             </div>`}
+        ${renderModal(bookings)}
+      `;
+    }
+
+    if (initLayout('req_k', { allowedRoles: ['konsultan'], featureName: 'Permintaan Konsultasi' })) {
+      render();
+      window.addEventListener('storage', e => {
+        if (e.key === CONSULTATIONS_KEY) {
+          refreshNavBadge();
+          render();
+        }
+      });
+    }
+  </script>
+</body>
+</html>

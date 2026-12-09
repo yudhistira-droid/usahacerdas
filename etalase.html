@@ -1,0 +1,352 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Etalase Digital - UsahaCerdas</title>
+  <link rel="icon" type="image/svg+xml" href="assets/logo.svg">
+  <link rel="stylesheet" href="style.css?v=20261209">
+</head>
+<body>
+  <aside>
+    <a class="brand" href="index.html">
+      <img class="logo" src="assets/logo.svg" alt="Logo UsahaCerdas">
+      <div><b>UsahaCerdas</b><small>Platform Pendamping Usaha</small></div>
+    </a>
+    <nav id="nav"></nav>
+  </aside>
+
+  <div class="wrap">
+    <header>
+      <input id="global-search" placeholder="Cari menu, produk, atau jasa...">
+      <div class="hr">
+        <a href="keranjang.html">🛒 Keranjang (<span id="cc">0</span>)</a>
+        <span>Profil</span>
+      </div>
+    </header>
+    <main id="main"></main>
+  </div>
+
+  <div id="t" class="toast"></div>
+
+  <script src="supabase/config.js"></script>
+  <script src="supabase/client.js"></script>
+  <script src="app.js?v=20261209"></script>
+  <script>
+    // Paket konsultasi khusus pengusaha baru (calon pengusaha)
+    const PAKET_KONSULTASI = [
+      { n: 'Konsultasi Pemula UMKM', k: 'Konsultasi', d: 'Sesi 60 menit • Validasi ide & rencana usaha', p: 150000 },
+      { n: 'Paket Analisis Lokasi & Pesaing', k: 'Riset & Lokasi', d: 'Survei potensi lokasi + rekomendasi jenis usaha', p: 199000 },
+      { n: 'Konsultasi Perencanaan Modal & HPP', k: 'Konsultasi', d: 'Sesi 60 menit • Hitung modal awal & harga jual', p: 175000 },
+      { n: 'Paket Pendampingan Buka Usaha (3 Sesi)', k: 'Persiapan Usaha', d: '3× 60 menit • Konsep, lokasi & strategi launching', p: 400000 },
+      { n: 'Konsultasi Strategi Pemasaran Awal', k: 'Konsultasi', d: 'Sesi 90 menit • Promosi pembukaan & media sosial', p: 250000 },
+      { n: 'Pendampingan Legalitas & NIB UMKM', k: 'Persiapan Usaha', d: 'Bantuan pendaftaran NIB & perizinan dasar usaha', p: 200000 }
+    ];
+
+    const params = new URLSearchParams(location.search);
+    let activeTab = 'Semua';
+    let selectedStore = (params.get('toko') || 'Semua').trim();
+    let query = (params.get('q') || '').trim();
+
+    function resetSearch() {
+      query = '';
+      selectedStore = 'Semua';
+      const inp = document.getElementById('global-search');
+      if (inp) inp.value = '';
+      history.replaceState(null, '', 'etalase.html');
+      render();
+    }
+
+    function setLocalQuery(v) {
+      query = v.trim();
+      render();
+    }
+
+    function changeCustomerArea(areaId) {
+      setCustomerArea(areaId);
+      render();
+    }
+
+    function detectCustomerGPS() {
+      if (!navigator.geolocation) {
+        toast('Browser tidak mendukung deteksi GPS');
+        return;
+      }
+      toast('Mendeteksi lokasi GPS kamu...');
+      navigator.geolocation.getCurrentPosition(
+        pos => {
+          state.delivery = {
+            ...state.delivery,
+            areaId: 'gps',
+            areaName: `Lokasi GPS (${pos.coords.latitude.toFixed(4)}, ${pos.coords.longitude.toFixed(4)})`,
+            lat: pos.coords.latitude,
+            lon: pos.coords.longitude
+          };
+          saveState(state);
+          toast('Lokasi GPS diperbarui');
+          render();
+        },
+        () => toast('Izin GPS ditolak atau tidak tersedia'),
+        { enableHighAccuracy: true, timeout: 8000 }
+      );
+    }
+
+    // 1. Tampilan Pemilik Usaha: hanya menu yang ia miliki
+    function renderPemilik(user) {
+      const stokByMenu = {};
+      (state.stok || []).forEach(s => {
+        if (s.menuId) stokByMenu[s.menuId] = s.s;
+      });
+      const myMenus = (state.menu || []).map(m => ({
+        ...m,
+        stok: typeof stokByMenu[m.id] === 'number' ? stokByMenu[m.id] : null
+      }));
+      const cats = ['Semua', ...Array.from(new Set(myMenus.map(m => m.c)))];
+      if (!cats.includes(activeTab)) activeTab = 'Semua';
+
+      const q = query.toLowerCase();
+      const filteredMenus = myMenus.filter(m => {
+        const matchCat = activeTab === 'Semua' || m.c === activeTab;
+        const matchQ = !q || m.n.toLowerCase().includes(q) || m.c.toLowerCase().includes(q);
+        return matchCat && matchQ;
+      });
+
+      const initial = (user.usaha || user.nama || 'U').trim().charAt(0).toUpperCase();
+
+      document.getElementById('main').innerHTML = `
+        <div class="row" style="justify-content:space-between;margin:0;align-items:flex-start">
+          <div>
+            <h1 class="pg">Etalase Digital — Menu Usaha Kamu</h1>
+            <div class="muted">Daftar menu yang dimiliki <b>${escHtml(user.usaha)}</b> dan tampil di etalase untuk pemesan.</div>
+          </div>
+          <a class="btn" href="kasir.html">+ Kelola Menu di Kasir</a>
+        </div>
+
+        ${query ? `<div class="row" style="margin-top:12px"><span class="tag">Pencarian: "${escHtml(query)}"</span><button class="btn g s" onclick="resetSearch()">Reset</button></div>` : ''}
+
+        <div class="store-sec" style="margin-top:18px">
+          <div class="store-head">
+            <div class="store-id">
+              <div class="store-av">${escHtml(initial)}</div>
+              <div>
+                <b style="font-size:17px;color:var(--navy)">${escHtml(user.usaha)}</b>
+                <div class="muted" style="font-size:12px">${escHtml(user.jenisUsaha || 'UMKM')} • ${myMenus.length} menu aktif di etalase</div>
+              </div>
+            </div>
+            <span class="tag live">● Toko Aktif</span>
+          </div>
+
+          ${cats.length > 2 ? `
+            <div class="tabs" style="margin:0 0 14px">
+              ${cats.map(k => `<button class="${activeTab === k ? 'on' : ''}" onclick="activeTab='${k}';render()">${escHtml(k)}</button>`).join('')}
+            </div>
+          ` : ''}
+
+          ${filteredMenus.length
+            ? `<div class="g3">
+                 ${filteredMenus.map(m => {
+                   const habis = m.stok === 0;
+                   const unitLbl = m.u && m.u !== 'unit' ? ' / ' + m.u : '';
+                   const imgSrc = typeof getMenuImage === 'function' ? getMenuImage(m) : (m.img || '');
+                   return `
+                     <div class="card">
+                       ${imgSrc ? `<img class="menu-thumb" src="${escHtml(imgSrc)}" alt="${escHtml(m.n)}">` : ''}
+                       <div class="row" style="justify-content:space-between;margin:0">
+                         <span class="tag">${escHtml(m.c)}</span>
+                         ${m.stok !== null ? `<span class="tag ${habis ? 'r' : ''}">${habis ? 'Habis' : 'Stok ' + m.stok + (m.u ? ' ' + escHtml(m.u) : '')}</span>` : ''}
+                       </div>
+                       <h3 style="margin:10px 0 2px;font-size:16px">${escHtml(m.n)}</h3>
+                       <div class="muted">${escHtml(user.usaha)}</div>
+                       <div class="row" style="justify-content:space-between;margin-top:14px">
+                         <span class="price">${rp(m.p)}${escHtml(unitLbl)}</span>
+                         <a class="btn g s" href="kasir.html">Edit di Kasir</a>
+                       </div>
+                     </div>
+                   `;
+                 }).join('')}
+               </div>`
+            : `<div class="empty">
+                 <h3>${myMenus.length ? 'Menu Tidak Ditemukan' : 'Etalase Menu Kamu Masih Kosong'}</h3>
+                 <p class="muted">${myMenus.length
+                   ? 'Tidak ada menu yang cocok dengan pencarianmu.'
+                   : 'Tambahkan menu usahamu di halaman Kasir (POS) agar langsung tampil di Etalase Digital.'}</p>
+                 ${!myMenus.length ? `<a class="btn" style="margin-top:8px" href="kasir.html">+ Tambah Menu Pertama</a>` : `<button class="btn g s" onclick="resetSearch()">Tampilkan Semua</button>`}
+               </div>`}
+        </div>
+      `;
+    }
+
+    // 2. Tampilan Pengusaha Baru (Calon Pengusaha): isinya paket konsultasi
+    function renderCalon() {
+      const tabs = ['Semua', 'Konsultasi', 'Riset & Lokasi', 'Persiapan Usaha'];
+      if (!tabs.includes(activeTab)) activeTab = 'Semua';
+
+      const q = query.toLowerCase();
+      const list = PAKET_KONSULTASI.filter(x => {
+        const matchKat = activeTab === 'Semua' || x.k === activeTab;
+        const matchQ = !q || x.n.toLowerCase().includes(q) || x.k.toLowerCase().includes(q) || x.d.toLowerCase().includes(q);
+        return matchKat && matchQ;
+      });
+
+      document.getElementById('main').innerHTML = `
+        <h1 class="pg">Etalase Digital — Paket Konsultasi</h1>
+        <div class="muted">Khusus pengusaha baru: pilih paket konsultasi, riset lokasi, dan pendampingan untuk memulai usahamu.</div>
+        ${query ? `<div class="row" style="margin-top:12px"><span class="tag">Pencarian: "${escHtml(query)}"</span><button class="btn g s" onclick="resetSearch()">Reset</button></div>` : ''}
+        <div class="tabs">
+          ${tabs.map(k => `<button class="${activeTab === k ? 'on' : ''}" onclick="activeTab='${k}';render()">${k}</button>`).join('')}
+        </div>
+        ${list.length
+          ? `<div class="g3">
+               ${list.map(x => `
+                 <div class="card">
+                   <span class="tag">${escHtml(x.k)}</span>
+                   <h3 style="margin:10px 0 2px;font-size:16px">${escHtml(x.n)}</h3>
+                   <div class="muted">${escHtml(x.d)}</div>
+                   <div class="row" style="justify-content:space-between;margin-top:14px">
+                     <span class="price">${rp(x.p)}</span>
+                     <button class="btn s" onclick="addCart('${x.n.replace(/'/g, "\\'")}',${x.p},'Layanan Konsultasi')">+ Keranjang</button>
+                   </div>
+                 </div>
+               `).join('')}
+             </div>`
+          : `<div class="card"><p class="muted">Paket konsultasi tidak ditemukan.</p><button class="btn g s" onclick="resetSearch()">Tampilkan Semua</button></div>`}
+      `;
+    }
+
+    // 3. Tampilan Pengguna / Pemesan: produk UMKM terdaftar dikelompokkan berdasarkan toko
+    function renderPemesan() {
+      const cLoc = getCustomerLocation();
+      const storesWithItems = getMerchantStores().filter(s => s.items.length > 0);
+      const q = query.toLowerCase();
+
+      if (selectedStore !== 'Semua' && !storesWithItems.some(s => s.toko === selectedStore)) {
+        selectedStore = 'Semua';
+      }
+
+      const filteredStores = storesWithItems
+        .filter(s => selectedStore === 'Semua' || s.toko === selectedStore)
+        .map(s => {
+          const storeMatchesQ = !q || String(s.toko || '').toLowerCase().includes(q) || String(s.jenis || '').toLowerCase().includes(q);
+          const matchedItems = storeMatchesQ
+            ? s.items
+            : s.items.filter(m => String(m.n || '').toLowerCase().includes(q) || String(m.c || '').toLowerCase().includes(q));
+          return { ...s, items: matchedItems };
+        })
+        .filter(s => s.items.length > 0);
+
+      document.getElementById('main').innerHTML = `
+        <h1 class="pg">Etalase Digital — Produk UMKM</h1>
+        <div class="muted">Pesan langsung produk dan menu dari toko UMKM yang sudah terdaftar, dikelompokkan berdasarkan toko. Batas jangkauan delivery maksimal <b>${MAX_DELIVERY_KM} km</b>.</div>
+
+        <div class="card row" style="justify-content:space-between;margin-top:14px;padding:12px 16px">
+          <div class="row" style="margin:0;gap:10px">
+            <span class="muted">Lokasi kamu:</span>
+            <select onchange="changeCustomerArea(this.value)" style="padding:7px 12px">
+              ${cLoc.areaId === 'gps' ? `<option value="gps" selected>${escHtml(cLoc.name)}</option>` : ''}
+              ${AREA_LOCATIONS.map(a => `<option value="${a.id}" ${cLoc.areaId === a.id ? 'selected' : ''}>${escHtml(a.name)} (${escHtml(a.province)})</option>`).join('')}
+            </select>
+            <button type="button" class="btn g s" onclick="detectCustomerGPS()">📍 GPS Saya</button>
+          </div>
+          <span class="muted" style="font-size:12px">Maks. jarak delivery: <b>${MAX_DELIVERY_KM} km</b></span>
+        </div>
+
+        <div class="row" style="margin-top:14px">
+          <input style="flex:1;min-width:240px;max-width:460px" placeholder="Cari nama produk, kategori, atau nama toko..." value="${escHtml(query)}" oninput="setLocalQuery(this.value)">
+          ${query || selectedStore !== 'Semua' ? `<button class="btn g s" onclick="resetSearch()">Reset Filter</button>` : ''}
+        </div>
+
+        ${storesWithItems.length ? `
+          <div class="tabs">
+            <button class="${selectedStore === 'Semua' ? 'on' : ''}" onclick="selectedStore='Semua';render()">Semua Toko (${storesWithItems.length})</button>
+            ${storesWithItems.map(s => `
+              <button class="${selectedStore === s.toko ? 'on' : ''}" onclick="selectedStore='${s.toko.replace(/'/g, "\\'")}';render()">${escHtml(s.toko)} (${s.items.length})</button>
+            `).join('')}
+          </div>
+        ` : ''}
+
+        ${filteredStores.length
+          ? filteredStores.map(store => {
+              const initial = (store.toko || 'T').trim().charAt(0).toUpperCase();
+              const far = !store.canDelivery;
+              return `
+                <section class="store-sec">
+                  <div class="store-head">
+                    <div class="store-id">
+                      <div class="store-av">${escHtml(initial)}</div>
+                      <div>
+                        <b style="font-size:17px;color:var(--navy)">${escHtml(store.toko)}</b>
+                        <div class="muted" style="font-size:12px">
+                          ${escHtml(store.jenis)} • 📍 ${escHtml(store.location.name)} • Jarak <b>${store.distanceKm} km</b> • ${store.items.length} produk
+                        </div>
+                      </div>
+                    </div>
+                    <span class="tag ${far ? 'r' : 'live'}">
+                      ${far ? `✕ Terlalu Jauh (${store.distanceKm} km) — Tidak Bisa Delivery` : `✓ Bisa Delivery (${store.distanceKm} km)`}
+                    </span>
+                  </div>
+                  ${far ? `<div class="alert err" style="margin:0 0 14px">Lokasi toko <b>${escHtml(store.toko)}</b> berjarak <b>${store.distanceKm} km</b> dari lokasimu (melebihi batas delivery ${MAX_DELIVERY_KM} km). Layanan kurir delivery tidak tersedia untuk toko ini (hanya bisa <b>Ambil di Toko</b>).</div>` : ''}
+                  <div class="g3">
+                    ${store.items.map(m => {
+                      const habis = m.stok === 0;
+                      const unitLbl = m.u && m.u !== 'unit' ? ' / ' + m.u : '';
+                      const imgSrc = typeof getMenuImage === 'function' ? getMenuImage(m) : (m.img || '');
+                      return `
+                        <div class="card">
+                          ${imgSrc ? `<img class="menu-thumb" src="${escHtml(imgSrc)}" alt="${escHtml(m.n)}">` : ''}
+                          <div class="row" style="justify-content:space-between;margin:0">
+                            <span class="tag">${escHtml(m.c)}</span>
+                            ${m.stok !== null ? `<span class="tag ${habis ? 'r' : ''}">${habis ? 'Habis' : 'Stok ' + m.stok + (m.u ? ' ' + escHtml(m.u) : '')}</span>` : ''}
+                          </div>
+                          <h3 style="margin:10px 0 2px;font-size:16px">${escHtml(m.n)}</h3>
+                          <div class="muted">${escHtml(store.toko)}</div>
+                          <div class="row" style="justify-content:space-between;margin-top:14px">
+                            <span class="price">${rp(m.p)}${escHtml(unitLbl)}</span>
+                            <button class="btn s" ${habis ? 'disabled' : ''} onclick="addCart('${String(m.n || '').replace(/'/g, "\\'")}',${Number(m.p) || 0},'${String(store.toko || '').replace(/'/g, "\\'")}')">+ Keranjang</button>
+                          </div>
+                        </div>
+                      `;
+                    }).join('')}
+                  </div>
+                </section>
+              `;
+            }).join('')
+          : `<div class="card empty" style="margin-top:18px">
+               <h3>${storesWithItems.length ? 'Produk atau Toko Tidak Ditemukan' : 'Belum Ada Produk UMKM Terdaftar'}</h3>
+               <p class="muted">${storesWithItems.length
+                 ? 'Coba kata kunci atau pilih toko lain.'
+                 : 'Saat ini belum ada pemilik usaha UMKM yang menambahkan produk di etalase.'}</p>
+               ${storesWithItems.length ? `<button class="btn g s" onclick="resetSearch()">Tampilkan Semua Toko</button>` : ''}
+             </div>`}
+      `;
+    }
+
+    function render() {
+      try {
+        const user = getCurrentUser();
+        const role = userRole(user);
+        if (role === 'pemilik') {
+          renderPemilik(user);
+        } else if (role === 'calon') {
+          renderCalon();
+        } else {
+          renderPemesan();
+        }
+      } catch (err) {
+        console.error('Render etalase error:', err);
+        const main = document.getElementById('main');
+        if (main) {
+          main.innerHTML = `<div class="card empty"><h3>Gagal Memuat Etalase</h3><p class="muted">${escHtml(err && err.message ? err.message : 'Terjadi kesalahan saat menampilkan menu.')}</p><button class="btn" onclick="location.reload()">Muat Ulang</button></div>`;
+        }
+      }
+    }
+
+    if (initLayout('etal', { allowedRoles: ['pemilik', 'calon', 'pemesan'], featureName: 'Etalase Digital' })) {
+      if (query) {
+        const inp = document.getElementById('global-search');
+        if (inp) inp.value = query;
+      }
+      render();
+    }
+  </script>
+</body>
+</html>

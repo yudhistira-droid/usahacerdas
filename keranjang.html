@@ -1,0 +1,411 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Keranjang - UsahaCerdas</title>
+  <link rel="icon" type="image/svg+xml" href="assets/logo.svg">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <aside>
+    <a class="brand" href="index.html">
+      <img class="logo" src="assets/logo.svg" alt="Logo UsahaCerdas">
+      <div><b>UsahaCerdas</b><small>Platform Pendamping Usaha</small></div>
+    </a>
+    <nav id="nav"></nav>
+  </aside>
+
+  <div class="wrap">
+    <header>
+      <input id="global-search" placeholder="Cari menu, produk, atau jasa...">
+      <div class="hr">
+        <a href="keranjang.html">🛒 Keranjang (<span id="cc">0</span>)</a>
+        <span>Profil</span>
+      </div>
+    </header>
+    <main id="main"></main>
+  </div>
+
+  <div id="t" class="toast"></div>
+
+  <script src="supabase/config.js"></script>
+  <script src="supabase/client.js"></script>
+  <script src="app.js"></script>
+  <script>
+    function isConsultationItem(x) {
+      if (!x) return false;
+      const toko = String(x.toko || '').toLowerCase();
+      const nama = String(x.n || '').toLowerCase();
+      if (toko.includes('konsultasi')) return true;
+      return /(konsultasi|pendampingan|analisis lokasi|evaluasi bisnis|strategi pemasaran|legalitas)/.test(nama);
+    }
+
+    function getCartStoreDistances() {
+      const cLoc = getCustomerLocation();
+      const storeMap = {};
+      state.cart.forEach(x => {
+        if (isConsultationItem(x)) return;
+        const tokoName = (x.toko || '').trim();
+        if (!tokoName || storeMap[tokoName]) return;
+        const merch = findMerchantByStoreName(tokoName);
+        if (!merch) return;
+        const mLoc = getMerchantLocation(merch);
+        const info = getStoreDeliveryInfo(mLoc, cLoc);
+        storeMap[tokoName] = {
+          toko: tokoName,
+          location: mLoc,
+          distanceKm: info.distanceKm,
+          canDelivery: info.canDelivery
+        };
+      });
+      return Object.values(storeMap);
+    }
+
+    function qC(i, d) {
+      state.cart[i].q += d;
+      if (state.cart[i].q <= 0) state.cart.splice(i, 1);
+      saveState(state);
+      updateCartBadge();
+      render();
+    }
+
+    function setDeliveryMethod(id) {
+      const tooFarStores = getCartStoreDistances().filter(s => !s.canDelivery);
+      if (tooFarStores.length && id !== 'pickup') {
+        toast(`Tidak bisa delivery: ${tooFarStores[0].toko} berjarak ${tooFarStores[0].distanceKm} km (maks. ${MAX_DELIVERY_KM} km)`);
+        return;
+      }
+      state.delivery.method = id;
+      saveState(state);
+      render();
+    }
+
+    function setPaymentMethod(method) {
+      const onlyConsult = state.cart.length > 0 && state.cart.every(isConsultationItem);
+      if (method === 'cod' && onlyConsult) {
+        toast('COD tidak tersedia untuk sesi konsultasi online via Zoom');
+        return;
+      }
+      state.payment.method = method;
+      saveState(state);
+      render();
+    }
+
+    function setPaymentChannel(chId) {
+      state.payment.method = 'ewallet_mbanking';
+      state.payment.channel = chId;
+      saveState(state);
+      render();
+    }
+
+    function changeCheckoutArea(areaId) {
+      setCustomerArea(areaId);
+      const tooFar = getCartStoreDistances().some(s => !s.canDelivery);
+      if (tooFar && state.delivery.method !== 'pickup') {
+        state.delivery.method = 'pickup';
+        saveState(state);
+      }
+      render();
+    }
+
+    function proceedToPayment() {
+      const sub = state.cart.reduce((a, b) => a + b.p * b.q, 0);
+      if (!state.cart.length) return;
+
+      const user = getCurrentUser();
+      const isCust = isCustomer(user);
+      const hasPhysical = state.cart.some(x => !isConsultationItem(x));
+      const hasConsult = state.cart.some(x => isConsultationItem(x));
+      const onlyConsult = hasConsult && !hasPhysical;
+
+      const tooFarStores = isCust && hasPhysical ? getCartStoreDistances().filter(s => !s.canDelivery) : [];
+
+      if (isCust && hasPhysical && tooFarStores.length && state.delivery.method !== 'pickup') {
+        toast(`Delivery ditolak! Lokasi ${tooFarStores[0].toko} terlalu jauh (${tooFarStores[0].distanceKm} km, maks. ${MAX_DELIVERY_KM} km).`);
+        return;
+      }
+
+      if (onlyConsult && state.payment.method === 'cod') {
+        state.payment.method = 'qris';
+      }
+
+      const delOpt = getDeliveryOption(state.delivery.method);
+      const ongkir = isCust && hasPhysical ? delOpt.fee : 0;
+      const total = sub + ongkir;
+
+      const nama = (document.getElementById('nm')?.value || state.delivery.nama || user.nama || '').trim();
+      const telp = (document.getElementById('tp')?.value || state.delivery.telp || '').trim();
+      const alamat = (document.getElementById('al')?.value || state.delivery.alamat || '').trim();
+      const zoomSched = (document.getElementById('zm-sched')?.value || 'Besok, 10.00 WIB').trim();
+      const zoomCode = String(100000000 + Math.floor(Math.random() * 899999999));
+      const zoomLink = 'https://zoom.us/j/' + zoomCode;
+
+      if (isCust && hasPhysical) {
+        state.delivery = {
+          ...state.delivery,
+          nama,
+          telp,
+          alamat
+        };
+      }
+
+      state.pendingCheckout = {
+        refCode: 'PAY-UC-' + (100000 + Math.floor(Math.random() * 899999)),
+        cart: state.cart.map(x => ({
+          n: x.n,
+          p: x.p,
+          q: x.q,
+          toko: x.toko || '',
+          isConsult: isConsultationItem(x)
+        })),
+        subtotal: sub,
+        ongkir,
+        total,
+        hasPhysical,
+        hasConsult,
+        onlyConsult,
+        deliveryMethod: isCust ? delOpt.id : 'digital',
+        deliveryLabel: isCust ? delOpt.label : 'Layanan Digital',
+        eta: isCust ? delOpt.eta : 'Langsung aktif',
+        courier: isCust ? delOpt.courier : 'Tim UsahaCerdas',
+        zoomSched,
+        zoomLink,
+        summaryDeliveryLabel: onlyConsult
+          ? 'Via Zoom (Online)'
+          : hasConsult && hasPhysical
+            ? `${delOpt.label} & Via Zoom`
+            : isCust
+              ? delOpt.label
+              : 'Layanan Digital',
+        summaryEta: onlyConsult ? zoomSched : isCust ? delOpt.eta : 'Langsung aktif',
+        paymentMethod: state.payment.method || 'qris',
+        paymentChannel: state.payment.channel || 'gopay',
+        nama,
+        telp,
+        alamat
+      };
+      saveState(state);
+      location.href = 'pembayaran.html';
+    }
+
+    function getSelectedPaymentSummary(onlyConsult) {
+      const m = onlyConsult && state.payment.method === 'cod' ? 'qris' : (state.payment.method || 'qris');
+      if (m === 'cod') return 'COD (Bayar di Tempat)';
+      if (m === 'qris') return 'QRIS';
+      const all = [...PAYMENT_CHANNELS.ewallet, ...PAYMENT_CHANNELS.mbanking];
+      const ch = all.find(c => c.id === state.payment.channel) || PAYMENT_CHANNELS.ewallet[0];
+      return `${ch.type} (${ch.label})`;
+    }
+
+    function render() {
+      const user = getCurrentUser();
+      const isCust = isCustomer(user);
+      const cart = state.cart;
+      if (!cart.length) {
+        document.getElementById('main').innerHTML = `
+          <h1 class="pg">Keranjang</h1>
+          <div class="card" style="margin-top:18px">
+            <p class="muted">Keranjang masih kosong.</p>
+            <div class="row">
+              <a class="btn" href="etalase.html">Ke Etalase Digital</a>
+              ${isCust ? `<a class="btn g" href="status-pesanan.html">Lihat Status Pesanan</a>` : ''}
+            </div>
+          </div>
+        `;
+        return;
+      }
+
+      const sub = cart.reduce((a, b) => a + b.p * b.q, 0);
+      const del = state.delivery;
+      const cLoc = getCustomerLocation();
+      const hasPhysical = cart.some(x => !isConsultationItem(x));
+      const hasConsult = cart.some(x => isConsultationItem(x));
+      const onlyConsult = hasConsult && !hasPhysical;
+
+      if (onlyConsult && state.payment.method === 'cod') {
+        state.payment.method = 'qris';
+      }
+
+      const storeDistances = isCust && hasPhysical ? getCartStoreDistances() : [];
+      const tooFarStores = storeDistances.filter(s => !s.canDelivery);
+      const deliveryBlocked = isCust && hasPhysical && tooFarStores.length > 0;
+      const cannotSubmit = deliveryBlocked && del.method !== 'pickup';
+
+      const delOpt = getDeliveryOption(del.method);
+      const ongkir = isCust && hasPhysical ? delOpt.fee : 0;
+      const total = sub + ongkir;
+      const payMethod = state.payment.method || 'qris';
+      const payChannel = state.payment.channel || 'gopay';
+
+      document.getElementById('main').innerHTML = `
+        <h1 class="pg">Keranjang</h1>
+        <div class="muted">${onlyConsult
+          ? 'Pesanan konsultasi dilaksanakan secara online via Zoom Meeting tanpa ongkir.'
+          : 'Periksa detail pesanan, pilih metode pengiriman & pembayaran, lalu lanjut ke pembayaran.'}</div>
+        <div class="g2c" style="margin-top:18px">
+          <div class="card">
+            ${cart.map((x, i) => {
+              const isK = isConsultationItem(x);
+              const sd = !isK ? storeDistances.find(s => s.toko === (x.toko || '').trim()) : null;
+              return `
+                <div class="item">
+                  <div>
+                    <b>${escHtml(x.n)}</b>
+                    <div class="muted">
+                      ${isK ? '<span class="tag" style="margin-right:4px">Via Zoom</span>' : x.toko ? escHtml(x.toko) + ' • ' : ''}${rp(x.p)}
+                      ${sd ? ` • <span style="color:${sd.canDelivery ? '#15803d' : '#c0392b'};font-weight:600">${sd.distanceKm} km</span>` : ''}
+                    </div>
+                  </div>
+                  <div class="qty">
+                    <button onclick="qC(${i},-1)">−</button>${x.q}<button onclick="qC(${i},1)">+</button>
+                  </div>
+                  <b>${rp(x.p * x.q)}</b>
+                </div>
+              `;
+            }).join('')}
+
+            ${hasConsult ? `
+              <h3>Pengiriman Sesi Konsultasi</h3>
+              <div class="choice on" style="cursor:default">
+                <input type="radio" checked disabled>
+                <div style="flex:1">
+                  <div class="row" style="justify-content:space-between;margin:0">
+                    <b style="font-size:13px">🎥 Online via Zoom Meeting</b>
+                    <span class="price" style="font-size:12px">Gratis</span>
+                  </div>
+                  <small class="muted">Link Zoom Meeting otomatis dibuat setelah pembayaran dikonfirmasi.</small>
+                </div>
+              </div>
+              <div class="field" style="margin-top:10px">
+                <label for="zm-sched">Jadwal sesi Zoom yang diinginkan</label>
+                <input id="zm-sched" type="text" placeholder="Contoh: Besok, 10.00 WIB" value="Besok, 10.00 WIB">
+              </div>
+            ` : ''}
+
+            ${isCust && hasPhysical ? `
+              <h3>Lokasi Pengantaran &amp; Metode Delivery Produk</h3>
+              <div class="field" style="margin-bottom:12px">
+                <label for="ck-area">Area lokasi kamu</label>
+                <select id="ck-area" onchange="changeCheckoutArea(this.value)">
+                  ${cLoc.areaId === 'gps' ? `<option value="gps" selected>${escHtml(cLoc.name)}</option>` : ''}
+                  ${AREA_LOCATIONS.map(a => `<option value="${a.id}" ${cLoc.areaId === a.id ? 'selected' : ''}>${escHtml(a.name)} — ${escHtml(a.province)}</option>`).join('')}
+                </select>
+              </div>
+
+              ${deliveryBlocked ? `
+                <div class="alert err" style="margin:0 0 12px">
+                  <b>Delivery tidak dapat dilakukan!</b> Lokasi UMKM berikut terlalu jauh (melebihi batas maksimal <b>${MAX_DELIVERY_KM} km</b>):
+                  <ul style="margin:6px 0 0;padding-left:18px">
+                    ${tooFarStores.map(s => `<li><b>${escHtml(s.toko)}</b> (${escHtml(s.location.name)}) — jarak <b>${s.distanceKm} km</b></li>`).join('')}
+                  </ul>
+                  <div style="margin-top:6px">Pilih <b>Ambil di Toko (Pick-up)</b> atau hapus item dari toko yang terlalu jauh.</div>
+                </div>
+              ` : ''}
+
+              <div class="choice-list">
+                ${DELIVERY_OPTIONS.map(opt => {
+                  const isCourier = opt.id !== 'pickup';
+                  const disabled = deliveryBlocked && isCourier;
+                  const checked = del.method === opt.id;
+                  return `
+                    <label class="choice ${checked && !disabled ? 'on' : ''}" style="${disabled ? 'opacity:.52;cursor:not-allowed;background:#fafafa' : ''}">
+                      <input type="radio" name="ckDel" value="${opt.id}" ${checked ? 'checked' : ''} ${disabled ? 'disabled' : ''} onchange="setDeliveryMethod('${opt.id}')">
+                      <div style="flex:1">
+                        <div class="row" style="justify-content:space-between;margin:0">
+                          <b style="font-size:13px">${escHtml(opt.label)}</b>
+                          ${disabled
+                            ? `<span class="tag r">Terlalu jauh (&gt;${MAX_DELIVERY_KM} km)</span>`
+                            : `<span class="price" style="font-size:12px">${opt.fee ? rp(opt.fee) : 'Gratis'}</span>`}
+                        </div>
+                        <small class="muted">${disabled ? 'Tidak tersedia karena lokasi toko melebihi jangkauan delivery' : escHtml(opt.desc)}</small>
+                      </div>
+                    </label>
+                  `;
+                }).join('')}
+              </div>
+            ` : ''}
+
+            <h3>Metode Pembayaran</h3>
+            <div class="choice-list">
+              <label class="choice ${payMethod === 'cod' ? 'on' : ''}" style="${onlyConsult ? 'opacity:.52;cursor:not-allowed;background:#fafafa' : ''}">
+                <input type="radio" name="ckPay" value="cod" ${payMethod === 'cod' ? 'checked' : ''} ${onlyConsult ? 'disabled' : ''} onchange="setPaymentMethod('cod')">
+                <div style="flex:1">
+                  <div class="row" style="justify-content:space-between;margin:0">
+                    <b style="font-size:13px">💵 COD (Bayar di Tempat)</b>
+                    ${onlyConsult ? '<span class="tag r">Tidak tersedia untuk Zoom</span>' : '<span class="tag w">Tunai</span>'}
+                  </div>
+                  <small class="muted">${onlyConsult ? 'Gunakan QRIS atau E-Wallet / M-Banking untuk sesi konsultasi online' : 'Bayar tunai langsung ke kurir saat pesanan tiba atau saat ambil di toko'}</small>
+                </div>
+              </label>
+
+              <label class="choice ${payMethod === 'qris' ? 'on' : ''}">
+                <input type="radio" name="ckPay" value="qris" ${payMethod === 'qris' ? 'checked' : ''} onchange="setPaymentMethod('qris')">
+                <div style="flex:1">
+                  <div class="row" style="justify-content:space-between;margin:0">
+                    <b style="font-size:13px">📱 QRIS</b>
+                    <span class="tag live">Instan</span>
+                  </div>
+                  <small class="muted">Scan kode QRIS dari e-wallet atau mobile banking apa pun</small>
+                </div>
+              </label>
+
+              <label class="choice ${payMethod === 'ewallet_mbanking' ? 'on' : ''}">
+                <input type="radio" name="ckPay" value="ewallet_mbanking" ${payMethod === 'ewallet_mbanking' ? 'checked' : ''} onchange="setPaymentMethod('ewallet_mbanking')">
+                <div style="flex:1">
+                  <div class="row" style="justify-content:space-between;margin:0">
+                    <b style="font-size:13px">🏦 E-Wallet / M-Banking</b>
+                    <span class="tag">Transfer / VA</span>
+                  </div>
+                  <small class="muted">Pilih GoPay, OVO, DANA, ShopeePay, atau Virtual Account BCA / BRI / Mandiri / BNI</small>
+                </div>
+              </label>
+            </div>
+
+            ${payMethod === 'ewallet_mbanking' ? `
+              <div class="pay-box" style="padding:12px 14px;margin-top:10px">
+                <div class="muted" style="font-size:12px;margin-bottom:6px"><b>E-Wallet:</b></div>
+                <div class="qchips" style="margin-top:0">
+                  ${PAYMENT_CHANNELS.ewallet.map(c => `<button type="button" class="chip ${payChannel === c.id ? 'on' : ''}" onclick="setPaymentChannel('${c.id}')">${escHtml(c.label)}</button>`).join('')}
+                </div>
+                <div class="muted" style="font-size:12px;margin:10px 0 6px"><b>M-Banking (Virtual Account):</b></div>
+                <div class="qchips" style="margin-top:0">
+                  ${PAYMENT_CHANNELS.mbanking.map(c => `<button type="button" class="chip ${payChannel === c.id ? 'on' : ''}" onclick="setPaymentChannel('${c.id}')">${escHtml(c.label)}</button>`).join('')}
+                </div>
+              </div>
+            ` : ''}
+
+            <h3>Informasi pemesan</h3>
+            <div class="g2">
+              <input id="nm" placeholder="Nama lengkap" value="${escHtml(del.nama || user.nama)}">
+              <input id="tp" placeholder="Nomor telepon / WhatsApp" value="${escHtml(del.telp)}">
+            </div>
+            <div style="margin-top:10px">
+              <input id="al" style="width:100%" placeholder="${onlyConsult ? 'Catatan topik konsultasi (opsional)' : isCust ? 'Alamat pengantaran / patokan kurir' : 'Alamat / catatan pesanan'}" value="${escHtml(onlyConsult ? '' : del.alamat)}">
+            </div>
+          </div>
+
+          <div class="card" style="align-self:start">
+            <b>Ringkasan pembayaran</b>
+            <div class="item"><span class="muted">Subtotal</span><span>${rp(sub)}</span></div>
+            ${onlyConsult
+              ? `<div class="item"><span class="muted">Pengiriman (Via Zoom)</span><span>Gratis</span></div>`
+              : isCust
+                ? `<div class="item"><span class="muted">Ongkir (${escHtml(delOpt.label)})</span><span>${ongkir ? rp(ongkir) : 'Gratis'}</span></div>`
+                : `<div class="item"><span class="muted">Biaya layanan</span><span>Rp0</span></div>`}
+            <div class="item"><span class="muted">Pembayaran</span><b>${escHtml(getSelectedPaymentSummary(onlyConsult))}</b></div>
+            <div class="item"><b>Total pembayaran</b><b class="price">${rp(total)}</b></div>
+            <button class="btn" style="width:100%;margin-top:12px" ${cannotSubmit ? 'disabled' : ''} onclick="proceedToPayment()">
+              ${cannotSubmit ? 'Delivery Tidak Tersedia (Pilih Pick-up)' : 'Lanjut ke Pembayaran →'}
+            </button>
+          </div>
+        </div>
+      `;
+    }
+
+    if (initLayout('cart')) {
+      render();
+    }
+  </script>
+</body>
+</html>
