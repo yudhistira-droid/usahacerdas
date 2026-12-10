@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Masuk - UsahaCerdas</title>
   <link rel="icon" type="image/svg+xml" href="assets/logo.svg">
-  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="style.css?v=20261210">
 </head>
 <body class="auth-body">
   <div class="auth-card">
@@ -67,9 +67,9 @@
     </div>
   </div>
 
-  <script src="supabase/config.js"></script>
-  <script src="supabase/client.js"></script>
-  <script src="app.js"></script>
+  <script src="supabase/config.js?v=20261210"></script>
+  <script src="supabase/client.js?v=20261210"></script>
+  <script src="app.js?v=20261210"></script>
   <script>
     function getLoginAs() {
       const checked = document.querySelector('input[name="loginAs"]:checked');
@@ -103,10 +103,22 @@
         }
       }
 
+      const submitBtn = document.querySelector('#login-form button[type="submit"]');
+      const hasCloud = typeof UsahaCerdasDB !== 'undefined' && UsahaCerdasDB.isConfigured();
+
       if (params.get('registered') === '1') {
         showMsg('ok', 'Akun berhasil didaftarkan! Silakan masuk untuk melanjutkan ke beranda.');
         const preEmail = params.get('email');
         if (preEmail) emailEl.value = preEmail;
+      } else if (hasCloud) {
+        UsahaCerdasDB.pullAllToLocal().then(() => {
+          if (getUsers().length === 0 && !msgEl.innerHTML) {
+            showMsg(
+              'info',
+              'Belum ada akun terdaftar. Silakan <a href="registrasi.html" style="color:var(--blue);font-weight:600;text-decoration:underline">buat akun terlebih dahulu</a> sebelum masuk ke beranda.'
+            );
+          }
+        }).catch(() => {});
       } else if (getUsers().length === 0) {
         showMsg(
           'info',
@@ -114,7 +126,7 @@
         );
       }
 
-      document.getElementById('login-form').addEventListener('submit', e => {
+      document.getElementById('login-form').addEventListener('submit', async e => {
         e.preventDefault();
         const email = emailEl.value.trim();
         const password = passEl.value;
@@ -125,13 +137,27 @@
           return;
         }
 
-        const res = loginAccount(email, password, loginAs);
-        if (!res.ok) {
-          showMsg('err', escHtml(res.message));
-          return;
+        if (submitBtn) {
+          submitBtn.disabled = true;
+          submitBtn.textContent = hasCloud ? 'Menghubungkan ke database...' : 'Memeriksa akun...';
         }
 
-        location.replace('index.html');
+        try {
+          if (hasCloud) {
+            await UsahaCerdasDB.pullAllToLocal();
+          }
+          const res = loginAccount(email, password, loginAs);
+          if (!res.ok) {
+            showMsg('err', escHtml(res.message));
+            return;
+          }
+          location.replace('index.html');
+        } finally {
+          if (submitBtn) {
+            submitBtn.disabled = false;
+            submitBtn.textContent = 'Masuk';
+          }
+        }
       });
     }
   </script>

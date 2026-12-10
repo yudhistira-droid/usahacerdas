@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Registrasi - UsahaCerdas</title>
   <link rel="icon" type="image/svg+xml" href="assets/logo.svg">
-  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="style.css?v=20261210">
 </head>
 <body class="auth-body">
   <div class="auth-card">
@@ -128,9 +128,9 @@
     </div>
   </div>
 
-  <script src="supabase/config.js"></script>
-  <script src="supabase/client.js"></script>
-  <script src="app.js"></script>
+  <script src="supabase/config.js?v=20261210"></script>
+  <script src="supabase/client.js?v=20261210"></script>
+  <script src="app.js?v=20261210"></script>
   <script>
     function getSelectedRole() {
       const checked = document.querySelector('input[name="role"]:checked');
@@ -162,8 +162,9 @@
         msgEl.innerHTML = `<div class="alert err">${escHtml(text)}</div>`;
       }
 
-      document.getElementById('reg-form').addEventListener('submit', e => {
+      document.getElementById('reg-form').addEventListener('submit', async e => {
         e.preventDefault();
+        const submitBtn = document.querySelector('#reg-form button[type="submit"]');
         const nama = document.getElementById('nama').value.trim();
         const role = getSelectedRole();
         const usaha = document.getElementById('usaha').value.trim();
@@ -197,18 +198,40 @@
           return;
         }
 
-        const res = registerAccount({ nama, role, usaha, jenisUsaha, lokasiId, bidang, tarif, durasi, email, password });
-        if (!res.ok) {
-          showErr(res.message);
-          return;
+        const hasCloud = typeof UsahaCerdasDB !== 'undefined' && UsahaCerdasDB.isConfigured();
+        if (submitBtn) {
+          submitBtn.disabled = true;
+          submitBtn.textContent = hasCloud ? 'Menyimpan ke database...' : 'Mendaftarkan...';
         }
 
-        const loginMode = role === 'pemesan' ? 'pemesan' : role === 'konsultan' ? 'konsultan' : 'usaha';
-        location.href =
-          'login.html?registered=1&role=' +
-          encodeURIComponent(loginMode) +
-          '&email=' +
-          encodeURIComponent(res.user.email);
+        try {
+          if (hasCloud) {
+            await UsahaCerdasDB.pullAllToLocal();
+          }
+
+          const res = registerAccount({ nama, role, usaha, jenisUsaha, lokasiId, bidang, tarif, durasi, email, password });
+          if (!res.ok) {
+            showErr(res.message);
+            return;
+          }
+
+          if (hasCloud) {
+            await UsahaCerdasDB.syncUsers(getUsers());
+            await UsahaCerdasDB.syncAccountState(res.user.email, loadState(res.user.email));
+          }
+
+          const loginMode = role === 'pemesan' ? 'pemesan' : role === 'konsultan' ? 'konsultan' : 'usaha';
+          location.href =
+            'login.html?registered=1&role=' +
+            encodeURIComponent(loginMode) +
+            '&email=' +
+            encodeURIComponent(res.user.email);
+        } finally {
+          if (submitBtn) {
+            submitBtn.disabled = false;
+            submitBtn.textContent = 'Buat Akun';
+          }
+        }
       });
     }
   </script>
