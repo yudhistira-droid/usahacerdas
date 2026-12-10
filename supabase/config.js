@@ -6,7 +6,7 @@
 // ============================================================================
 
 window.USAHACERDAS_SUPABASE_CONFIG = {
-  url: '',      // Contoh: 'https://xxxxxxxxxxxx.supabase.co'
-  anonKey: '',  // Contoh: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...'
+  url: 'https://jpqowjmeifcoztkpssvg.supabase.co',
+  anonKey: 'sb_publishable_0uP9ynjko1Kk7IjAwK-U3A_RyGey85P',
   autoSync: true
 };

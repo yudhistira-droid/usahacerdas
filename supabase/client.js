@@ -54,9 +54,11 @@
     const endpoint = `${cfg.url}/rest/v1/${table}${query}`;
     const headers = {
       apikey: cfg.anonKey,
-      Authorization: 'Bearer ' + cfg.anonKey,
       'Content-Type': 'application/json'
     };
+    if (!cfg.anonKey.startsWith('sb_')) {
+      headers.Authorization = 'Bearer ' + cfg.anonKey;
+    }
     if (opts.prefer) headers.Prefer = opts.prefer;
 
     try {

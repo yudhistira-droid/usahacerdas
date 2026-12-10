@@ -336,3 +336,8 @@ begin
     );
   end loop;
 end $$;
+
+-- Berikan hak akses tabel & view ke role anon / authenticated untuk PostgREST API
+grant usage on schema public to anon, authenticated;
+grant select, insert, update, delete on all tables in schema public to anon, authenticated;
+grant select on public.v_etalase_umkm, public.v_ringkasan_omzet_usaha to anon, authenticated;
