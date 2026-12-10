@@ -1150,5 +1150,102 @@ function initLayout(activeId, options) {
     return false;
   }
 
+  if (typeof initAmbientParticles === 'function') {
+    initAmbientParticles();
+  }
+
   return true;
+}
+
+function initAmbientParticles() {
+  if (typeof document === 'undefined' || !document.body || typeof document.createElement !== 'function') return;
+  if (document.getElementById('uc-particles')) return;
+  const wrap = document.createElement('div');
+  wrap.id = 'uc-particles';
+  wrap.className = 'uc-particles';
+  wrap.setAttribute('aria-hidden', 'true');
+  const glyphs = ['❄', '✻', '•', '❄', '•', '✻'];
+  for (let i = 0; i < 18; i++) {
+    const el = document.createElement('span');
+    const isDot = glyphs[i % glyphs.length] === '•';
+    el.className = 'uc-flake' + (isDot ? ' uc-dot' : '');
+    if (!isDot) {
+      el.textContent = glyphs[i % glyphs.length];
+      el.style.fontSize = (10 + (i % 4) * 3) + 'px';
+    }
+    el.style.left = ((i * 5.7 + (i % 3) * 2) % 98) + '%';
+    el.style.setProperty('--dur', (8 + (i % 6) * 2.2) + 's');
+    el.style.setProperty('--del', (-1 * ((i * 1.3) % 9)) + 's');
+    el.style.setProperty('--drift', ((i % 2 === 0 ? 1 : -1) * (16 + (i % 4) * 10)) + 'px');
+    wrap.appendChild(el);
+  }
+  document.body.appendChild(wrap);
+}
+
+const _heroTimers = {};
+
+function buildHeroShowcase(containerId, slides, spotlights) {
+  const host = typeof document !== 'undefined' ? document.getElementById(containerId) : null;
+  if (!host || !Array.isArray(slides) || !slides.length) return;
+  if (_heroTimers[containerId]) {
+    clearInterval(_heroTimers[containerId]);
+    delete _heroTimers[containerId];
+  }
+
+  let idx = 0;
+  const spots = Array.isArray(spotlights) && spotlights.length ? spotlights : [];
+
+  function draw() {
+    const s = slides[idx % slides.length];
+    const sp = spots.length ? spots[idx % spots.length] : null;
+    host.innerHTML = `
+      <div class="hero-showcase">
+        <div class="hero-slider">
+          <div class="hero-slide-bg" style="background-image:url('${escHtml(s.bg || 'assets/bg-umum.jpg')}')"></div>
+          <div class="hero-slide-scrim"></div>
+          <div class="hero-slide-body">
+            ${s.badge ? `<span class="tag">${escHtml(s.badge)}</span>` : ''}
+            <h1>${escHtml(s.title)}</h1>
+            <p>${escHtml(s.desc)}</p>
+            <div class="row" style="margin-top:0">
+              ${s.cta1 ? `<a class="btn w" href="${s.cta1.href}" ${s.cta1.onclick ? `onclick="${s.cta1.onclick}"` : ''}>${escHtml(s.cta1.label)}</a>` : ''}
+              ${s.cta2 ? `<a class="btn g" href="${s.cta2.href}" ${s.cta2.onclick ? `onclick="${s.cta2.onclick}"` : ''}>${escHtml(s.cta2.label)}</a>` : ''}
+            </div>
+          </div>
+          ${s.footTitle ? `<div class="hero-slide-foot"><b>${escHtml(s.footTitle)}</b><span>${escHtml(s.footSub || '')}</span></div>` : ''}
+          <button type="button" class="hero-arrow prev" aria-label="Slide sebelumnya" data-act="prev">‹</button>
+          <button type="button" class="hero-arrow next" aria-label="Slide berikutnya" data-act="next">›</button>
+          <div class="hero-dots">
+            ${slides.map((_, i) => `<button type="button" class="hero-dot ${i === idx ? 'on' : ''}" aria-label="Slide ${i + 1}" data-dot="${i}"></button>`).join('')}
+          </div>
+          <div class="hero-prog"><i key="${idx}"></i></div>
+        </div>
+        ${sp ? `
+          <div class="spot-card">
+            ${sp.img ? `<img class="spot-img" src="${escHtml(sp.img)}" alt="${escHtml(sp.title)}">` : `<div class="spot-img-empty">${sp.icon || '◈'}</div>`}
+            <div class="spot-body">
+              <div><span class="tag ${sp.tagClass || ''}">${escHtml(sp.tag || 'Unggulan UMKM')}</span></div>
+              <div class="spot-title">${escHtml(sp.title)}</div>
+              ${sp.price ? `<div class="spot-price">${escHtml(sp.price)}</div>` : ''}
+              <div class="spot-meta">${escHtml(sp.meta || '')}</div>
+              <div style="margin-top:auto;padding-top:10px">
+                <a class="btn" style="width:100%" href="${sp.href || '#'}" ${sp.onclick ? `onclick="${sp.onclick}"` : ''}>${escHtml(sp.cta || 'Lihat Detail')}</a>
+              </div>
+            </div>
+          </div>
+        ` : ''}
+      </div>
+    `;
+    host.querySelectorAll('[data-act="prev"]').forEach(b => (b.onclick = () => go(idx - 1)));
+    host.querySelectorAll('[data-act="next"]').forEach(b => (b.onclick = () => go(idx + 1)));
+    host.querySelectorAll('[data-dot]').forEach(b => (b.onclick = () => go(+b.dataset.dot)));
+  }
+
+  function go(next) {
+    idx = (next + slides.length) % slides.length;
+    draw();
+  }
+
+  draw();
+  _heroTimers[containerId] = setInterval(() => go(idx + 1), 5500);
 }

@@ -6,7 +6,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Dashboard Umum - UsahaCerdas</title>
   <link rel="icon" type="image/svg+xml" href="assets/logo.svg">
-  <link rel="stylesheet" href="style.css?v=20261209">
+  <link rel="stylesheet" href="style.css?v=20261210b">
 </head>
 
 <body>
@@ -35,7 +35,7 @@
 
   <script src="supabase/config.js"></script>
   <script src="supabase/client.js"></script>
-  <script src="app.js?v=20261209"></script>
+  <script src="app.js?v=20261210b"></script></script>
   <script>
     const SAMPLE_CITIES = [
       { city: 'Medan (Jl. Gatot Subroto)', prov: 'Sumatera Utara', score: 87, note: 'Akses jalan utama ramai & cocok untuk kuliner/kopi.' },
@@ -232,15 +232,7 @@
       const consultantsCount = getUsers().filter(u => resolveAccountRole(u) === 'konsultan').length;
 
       document.getElementById('main').innerHTML = `
-        <div class="hero">
-          <span class="tag w" style="margin-bottom:10px">Mode Tamu • Akses Terbatas</span>
-          <h1>Selamat Datang di UsahaCerdas</h1>
-          <div class="muted">Platform pendamping UMKM terpadu untuk riset lokasi, rekomendasi usaha real-time, kasir, stok, delivery UMKM, hingga konsultasi bisnis. Daftar atau masuk untuk membuka semua fitur.</div>
-          <div class="row">
-            <a class="btn" href="registrasi.html">Daftar Akun Gratis</a>
-            <a class="btn g" href="login.html">Masuk ke Akun</a>
-          </div>
-        </div>
+        <div id="hero-showcase"></div>
 
         <div class="g4">
           ${stat('Wilayah cakupan', '4 Provinsi')}
@@ -277,9 +269,91 @@
           </div>
         ` : ''}
       `;
+
+      const guestSlides = [
+        {
+          bg: 'assets/bg-umum.jpg',
+          badge: 'Mode Tamu • Akses Terbatas',
+          title: 'Kelola & Kembangkan UMKM Lebih Cerdas.',
+          desc: 'Platform pendamping UMKM terpadu untuk riset lokasi 4 provinsi, rekomendasi real-time, kasir POS, manajemen stok, hingga delivery.',
+          cta1: { label: 'Daftar Akun Gratis →', href: 'registrasi.html' },
+          cta2: { label: 'Masuk ke Akun', href: 'login.html' },
+          footTitle: 'Terintegrasi Cloud Supabase',
+          footSub: 'Data aman & sinkron antar perangkat'
+        },
+        {
+          bg: 'assets/bg-kuliner.jpg',
+          badge: 'Etalase & Delivery UMKM',
+          title: 'Pesan Menu UMKM Terdekat dengan Cepat.',
+          desc: 'Temukan makanan, minuman, hingga jasa UMKM sekitar dengan perhitungan jarak otomatis hingga 15 km.',
+          cta1: { label: 'Lihat Etalase UMKM →', href: '#', onclick: "event.preventDefault();activeTab='etalase';render()" },
+          cta2: { label: 'Daftar Pemesan', href: 'registrasi.html' },
+          footTitle: 'COD • QRIS • E-Wallet',
+          footSub: 'Pembayaran fleksibel & status real-time'
+        },
+        {
+          bg: 'assets/bg-kopi.jpg',
+          badge: 'Analisis Lokasi & Pesaing',
+          title: 'Riset Lokasi Usaha di 4 Provinsi Sumatera.',
+          desc: 'Analisis potensi konsumen dan pemetaan pesaing real-time di Sumatera Utara, Aceh, Sumatera Barat, dan Riau.',
+          cta1: { label: 'Pratinjau Lokasi →', href: '#', onclick: "event.preventDefault();activeTab='lokasi';render()" },
+          cta2: { label: 'Daftar Gratis', href: 'registrasi.html' },
+          footTitle: 'Peta Interaktif OpenStreetMap',
+          footSub: 'Radius 1 km & skor kelayakan lokasi'
+        }
+      ];
+
+      const menuSpots = [];
+      stores.forEach(st => {
+        st.items.forEach(it => {
+          menuSpots.push({
+            img: typeof getMenuImage === 'function' ? getMenuImage(it) : (it.img || ''),
+            tag: it.c || 'Menu UMKM',
+            title: it.n,
+            price: rp(it.p),
+            meta: `📍 ${st.location.name} • ${st.toko}`,
+            cta: '🔒 Masuk untuk Pesan',
+            href: '#',
+            onclick: `event.preventDefault();openLockModal('Pesan ${String(it.n || '').replace(/'/g, "\\'")}','Silakan masuk atau daftar akun untuk memesan menu ini dan cek jangkauan delivery.')`
+          });
+        });
+      });
+
+      const fallbackSpots = [
+        {
+          img: 'assets/menu/sanger.jpg',
+          tag: 'Menu Populer UMKM',
+          title: 'Kopi Sanger Khas Aceh',
+          price: 'Rp12.000',
+          meta: '📍 Medan Kota • Warung Kopi UMKM',
+          cta: 'Daftar & Mulai Pesan',
+          href: 'registrasi.html'
+        },
+        {
+          img: 'assets/menu/miso-kampung.jpg',
+          tag: 'Kuliner Favorit',
+          title: 'Miso Kampung Spesial',
+          price: 'Rp15.000',
+          meta: '📍 Medan Selayang • Kedai UMKM',
+          cta: 'Daftar & Mulai Pesan',
+          href: 'registrasi.html'
+        },
+        {
+          img: 'assets/menu/nasi-goreng-seafood.jpg',
+          tag: 'Rekomendasi Hari Ini',
+          title: 'Nasi Goreng Seafood',
+          price: 'Rp25.000',
+          meta: '📍 Sumatera Utara • Kuliner UMKM',
+          cta: 'Daftar & Mulai Pesan',
+          href: 'registrasi.html'
+        }
+      ];
+
+      buildHeroShowcase('hero-showcase', guestSlides, menuSpots.length ? menuSpots : fallbackSpots);
     }
 
     if (!redirectIfLoggedIn()) {
+      initAmbientParticles();
       renderSidebar();
       render();
     }

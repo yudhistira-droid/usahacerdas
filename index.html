@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>UsahaCerdas - Beranda</title>
   <link rel="icon" type="image/svg+xml" href="assets/logo.svg">
-  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="style.css?v=20261210b">
 </head>
 <body>
   <aside>
@@ -31,7 +31,7 @@
 
   <script src="supabase/config.js"></script>
   <script src="supabase/client.js"></script>
-  <script src="app.js"></script>
+  <script src="app.js?v=20261210b"></script>
   <script>
     const FEAT_ALL = [
       ['dashboard.html', '▦', 'Dashboard', ['pemilik', 'calon']],
@@ -99,14 +99,11 @@
       if (role === 'pemesan') {
         const stores = getMerchantStores().filter(s => s.items.length > 0);
         document.getElementById('main').innerHTML = `
-          <div class="hero">
-            <h1>Halo, ${escHtml(user.nama)}! Mau pesan apa hari ini?</h1>
-            <div class="muted">Pesan langsung produk dan menu dari toko UMKM terdaftar di UsahaCerdas.</div>
-            <div class="row">
-              <input id="hero-search" style="flex:1;min-width:260px" placeholder="Cari produk UMKM atau nama toko..." onkeydown="if(event.key==='Enter')cariBeranda()">
-              <button class="btn" onclick="cariBeranda()">Cari di Etalase</button>
-              <button class="btn g" onclick="openBusinessModal()">Ingin Buka Usaha?</button>
-            </div>
+          <div id="home-showcase"></div>
+          <div class="card row" style="margin:0 0 20px;padding:12px 16px">
+            <input id="hero-search" style="flex:1;min-width:240px" placeholder="Cari produk UMKM atau nama toko..." onkeydown="if(event.key==='Enter')cariBeranda()">
+            <button class="btn" onclick="cariBeranda()">Cari di Etalase</button>
+            <button class="btn g" onclick="openBusinessModal()">Ingin Buka Usaha?</button>
           </div>
           <h3>Menu Pemesanan</h3>
           <div class="g3">
@@ -138,21 +135,61 @@
                  <div class="muted">Belum ada toko UMKM yang menambahkan produk. Cek kembali di Etalase Digital atau pesan layanan di Konsultasi.</div>
                </div>`}
         `;
+        const pSlides = [
+          {
+            bg: 'assets/bg-pemesan.jpg',
+            badge: 'Halo, ' + user.nama,
+            title: 'Pesan Menu UMKM Favoritmu Sekarang.',
+            desc: 'Jelajahi produk UMKM terdekat, cek jarak delivery otomatis hingga 15 km, dan lacak pesanan secara real-time.',
+            cta1: { label: 'Buka Etalase Digital →', href: 'etalase.html' },
+            cta2: { label: 'Cek Status Pesanan', href: 'status-pesanan.html' },
+            footTitle: 'Delivery Cepat & Pick-up',
+            footSub: 'Bayar via COD, QRIS, atau E-Wallet'
+          },
+          {
+            bg: 'assets/bg-kopi.jpg',
+            badge: 'Konsultasi Bisnis',
+            title: 'Ingin Mulai Usaha Sendiri?',
+            desc: 'Jadwalkan sesi konsultasi online via Zoom bersama mentor UMKM berpengalaman.',
+            cta1: { label: 'Lihat Konsultan →', href: 'konsultasi.html' },
+            cta2: { label: 'Daftarkan Usaha', href: '#', onclick: 'event.preventDefault();openBusinessModal()' },
+            footTitle: 'Pendampingan via Zoom',
+            footSub: 'Jadwal fleksibel & evaluasi langsung'
+          }
+        ];
+        const pSpots = [];
+        stores.forEach(s => {
+          s.items.forEach(m => {
+            pSpots.push({
+              img: typeof getMenuImage === 'function' ? getMenuImage(m) : (m.img || ''),
+              tag: m.c || 'Menu UMKM',
+              title: m.n,
+              price: rp(m.p),
+              meta: `📍 ${s.location.name} (${s.distanceKm} km) • ${s.toko}`,
+              cta: 'Pesan di Toko →',
+              href: 'etalase.html?toko=' + encodeURIComponent(s.toko)
+            });
+          });
+        });
+        buildHeroShowcase('home-showcase', pSlides, pSpots.length ? pSpots : [{
+          img: 'assets/menu/sanger.jpg',
+          tag: 'Rekomendasi UMKM',
+          title: 'Jelajahi Etalase Digital',
+          price: 'Mulai Rp8.000',
+          meta: '📍 Sumatera Utara, Aceh, Sumbar & Riau',
+          cta: 'Buka Etalase →',
+          href: 'etalase.html'
+        }]);
         return;
       }
 
       const hasBiz = role === 'pemilik';
       document.getElementById('main').innerHTML = `
-        <div class="hero">
-          <h1>Halo, ${escHtml(user.nama)}! ${hasBiz ? 'Kelola ' + escHtml(user.usaha) + ' dengan cerdas' : 'Siap memulai usaha pertamamu?'}</h1>
-          <div class="muted">${hasBiz
-            ? 'Analisis lokasi • Rekomendasi usaha • Kasir (POS) • Manajemen Stok • Laporan • Konsultasi'
-            : 'Dashboard • Analisis lokasi • Rekomendasi usaha • Konsultasi'}</div>
-          <div class="row">
-            <input id="hero-search" style="flex:1;min-width:260px" placeholder="${hasBiz ? 'Cari layanan, lokasi, atau kebutuhan bisnis...' : 'Cari lokasi potensial atau layanan konsultasi...'}" onkeydown="if(event.key==='Enter')cariBeranda()">
-            <button class="btn" onclick="cariBeranda()">${hasBiz ? 'Cari' : 'Mulai Analisis'}</button>
-            ${!hasBiz ? `<button class="btn g" onclick="openBusinessModal()">+ Saya Sudah Punya Usaha</button>` : ''}
-          </div>
+        <div id="home-showcase"></div>
+        <div class="card row" style="margin:0 0 20px;padding:12px 16px">
+          <input id="hero-search" style="flex:1;min-width:240px" placeholder="${hasBiz ? 'Cari layanan, lokasi, atau kebutuhan bisnis...' : 'Cari lokasi potensial atau layanan konsultasi...'}" onkeydown="if(event.key==='Enter')cariBeranda()">
+          <button class="btn" onclick="cariBeranda()">${hasBiz ? 'Cari' : 'Mulai Analisis'}</button>
+          ${!hasBiz ? `<button class="btn g" onclick="openBusinessModal()">+ Saya Sudah Punya Usaha</button>` : ''}
         </div>
         <h3>Fitur utama</h3>
         <div class="${hasBiz ? 'g4' : 'g2'}">
@@ -165,6 +202,73 @@
             : pkg('Paket Analisis Lokasi', 'Survei lokasi + rekomendasi peluang usaha', 199000) + pkg('Konsultasi Pemula', 'Sesi 60 menit bersama Pendamping UMKM', 150000)}
         </div>
       `;
+
+      const oSlides = [
+        {
+          bg: hasBiz ? 'assets/bg-kuliner.jpg' : 'assets/auth-bg.jpg',
+          badge: hasBiz ? (user.usaha || 'Pemilik Usaha') : 'Calon Pengusaha',
+          title: hasBiz ? `Kelola ${user.usaha} dengan Lebih Cerdas.` : 'Siap Memulai Usaha Pertamamu?',
+          desc: hasBiz
+            ? 'Pantau penjualan di Kasir POS, kelola stok, proses pesanan delivery, hingga lihat grafik omzet harian.'
+            : 'Riset lokasi 4 provinsi Sumatera, cek rekomendasi usaha real-time, dan konsultasikan rencanamu.',
+          cta1: { label: hasBiz ? 'Buka Kasir (POS) →' : 'Mulai Analisis Lokasi →', href: hasBiz ? 'kasir.html' : 'analisis-lokasi.html' },
+          cta2: { label: hasBiz ? 'Lihat Laporan' : 'Rekomendasi Usaha', href: hasBiz ? 'laporan.html' : 'rekomendasi.html' },
+          footTitle: 'UsahaCerdas Platform',
+          footSub: 'Tersinkronisasi otomatis dengan Supabase'
+        },
+        {
+          bg: 'assets/bg-kopi.jpg',
+          badge: 'Riset Lokasi Real-Time',
+          title: 'Temukan Lokasi Terbaik & Pesaing Sekitar.',
+          desc: 'Peta interaktif OpenStreetMap dengan deteksi pesaing nyata di Sumatera Utara, Aceh, Sumatera Barat, dan Riau.',
+          cta1: { label: 'Buka Analisis Lokasi →', href: 'analisis-lokasi.html' },
+          cta2: { label: 'Konsultasi Bisnis', href: 'konsultasi.html' },
+          footTitle: 'Radius 1 km Real-Time',
+          footSub: 'Skor potensi & rekomendasi peluang usaha'
+        }
+      ];
+      const oSpots = hasBiz
+        ? [
+            {
+              img: 'assets/menu/sanger.jpg',
+              tag: 'Operasional Harian',
+              title: 'Kasir (POS) & Menu UMKM',
+              price: `${(state.menu || []).length} Menu Aktif`,
+              meta: `Omzet tercatat: ${rp(state.omzet || 0)}`,
+              cta: 'Buka Kasir (POS) →',
+              href: 'kasir.html'
+            },
+            {
+              img: 'assets/menu/miso-kampung.jpg',
+              tag: 'Etalase Digital',
+              title: 'Tampilkan Produk ke Pembeli',
+              price: `${(state.stok || []).length} Item Stok`,
+              meta: 'Kelola stok & pesanan masuk pelanggan',
+              cta: 'Lihat Pesanan Masuk →',
+              href: 'pesanan-masuk.html'
+            }
+          ]
+        : [
+            {
+              img: 'assets/bg-umum.jpg',
+              tag: 'Langkah 1 • Riset',
+              title: 'Analisis Lokasi & Pesaing',
+              price: '4 Provinsi',
+              meta: 'Sumut, Aceh, Sumbar, dan Riau',
+              cta: 'Analisis Lokasi →',
+              href: 'analisis-lokasi.html'
+            },
+            {
+              img: 'assets/bg-jasa.jpg',
+              tag: 'Langkah 2 • Pendampingan',
+              title: 'Konsultasi Pemula UMKM',
+              price: 'Mulai Rp150.000',
+              meta: 'Sesi online 60 menit via Zoom',
+              cta: 'Lihat Paket Konsultasi →',
+              href: 'konsultasi.html'
+            }
+          ];
+      buildHeroShowcase('home-showcase', oSlides, oSpots);
     }
 
     if (initLayout('home', { guestRedirect: 'T-awal.html' })) {
