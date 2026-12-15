@@ -114,7 +114,7 @@
     const role = typeof resolveAccountRole === 'function' ? resolveAccountRole(u) : (u.role || 'pemesan');
     return {
       email: String(u.email || '').trim().toLowerCase(),
-      password_hash: String(u.password || ''),
+      password_hash: typeof hashPassword === 'function' ? hashPassword(u.password || '') : String(u.password || ''),
       nama: String(u.nama || ''),
       role,
       has_business: role === 'pemilik',
