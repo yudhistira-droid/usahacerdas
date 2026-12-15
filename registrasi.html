@@ -119,8 +119,36 @@
         <label for="confirm">Konfirmasi kata sandi</label>
         <input id="confirm" type="password" placeholder="Ulangi kata sandi" autocomplete="new-password" required>
       </div>
-      <button type="submit" class="btn" style="width:100%;margin-top:4px">Daftar Akun</button>
+      <button type="submit" class="btn" style="width:100%;margin-top:4px">Lanjut Verifikasi Akun</button>
     </form>
+
+    <div id="verify-box" style="display:none;margin-top:14px">
+      <div class="alert info" style="margin-top:0">
+        <b>Verifikasi Akun (SHA-256)</b>
+        <div style="margin-top:4px">Masukkan kode verifikasi 6 digit untuk mengaktifkan akun <b id="v-email"></b>.</div>
+      </div>
+      <div class="pay-box" style="margin-top:12px">
+        <div class="row" style="justify-content:space-between;margin:0">
+          <span class="muted" style="font-size:12px">Kode Verifikasi Anda:</span>
+          <b id="v-otp-show" style="font-size:20px;letter-spacing:3px;color:var(--navy)">------</b>
+        </div>
+        <div style="margin-top:10px">
+          <small class="muted" style="display:block;margin-bottom:4px">Hash Verifikasi SHA-256:</small>
+          <code id="v-hash-show" style="display:block;word-break:break-all;font-size:11px;background:#fff;padding:8px 10px;border-radius:8px;border:1px solid var(--line);color:var(--navy)"></code>
+        </div>
+      </div>
+      <form class="auth-form" id="verify-form" novalidate>
+        <div class="field">
+          <label for="v-code">Masukkan kode verifikasi (6 digit)</label>
+          <input id="v-code" type="text" inputmode="numeric" maxlength="6" placeholder="Contoh: 123456" required>
+        </div>
+        <button type="submit" class="btn" style="width:100%">Verifikasi SHA-256 &amp; Buat Akun</button>
+        <div class="row" style="justify-content:space-between;margin-top:4px">
+          <button type="button" class="btn g s" id="btn-resend-otp">↻ Buat Kode Baru</button>
+          <button type="button" class="btn g s" id="btn-back-reg">← Ubah Data</button>
+        </div>
+      </form>
+    </div>
 
     <div class="auth-foot">
       Sudah punya akun? <a href="login.html">Masuk di sini</a>
@@ -128,9 +156,9 @@
     </div>
   </div>
 
-  <script src="supabase/config.js?v=20261215"></script>
-  <script src="supabase/client.js?v=20261215"></script>
-  <script src="app.js?v=20261215"></script>
+  <script src="supabase/config.js?v=20261215b"></script>
+  <script src="supabase/client.js?v=20261215b"></script>
+  <script src="app.js?v=20261215b"></script>
   <script>
     function getSelectedRole() {
       const checked = document.querySelector('input[name="role"]:checked');
@@ -162,7 +190,42 @@
         msgEl.innerHTML = `<div class="alert err">${escHtml(text)}</div>`;
       }
 
-      document.getElementById('reg-form').addEventListener('submit', async e => {
+      const regForm = document.getElementById('reg-form');
+      const verifyBox = document.getElementById('verify-box');
+      const verifyForm = document.getElementById('verify-form');
+      let pendingReg = null;
+
+      function issueVerificationChallenge(payload) {
+        const otp = String(Math.floor(100000 + Math.random() * 900000));
+        const salt = Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
+        const tokenHash = sha256(payload.email.toLowerCase() + '|' + otp + '|' + salt);
+        pendingReg = {
+          payload,
+          salt,
+          tokenHash,
+          expiresAt: Date.now() + 5 * 60 * 1000
+        };
+        document.getElementById('v-email').textContent = payload.email;
+        document.getElementById('v-otp-show').textContent = otp;
+        document.getElementById('v-hash-show').textContent = tokenHash;
+        document.getElementById('v-code').value = '';
+        msgEl.innerHTML = '';
+        regForm.style.display = 'none';
+        verifyBox.style.display = 'block';
+      }
+
+      document.getElementById('btn-resend-otp').addEventListener('click', () => {
+        if (!pendingReg) return;
+        issueVerificationChallenge(pendingReg.payload);
+      });
+
+      document.getElementById('btn-back-reg').addEventListener('click', () => {
+        verifyBox.style.display = 'none';
+        regForm.style.display = 'flex';
+        msgEl.innerHTML = '';
+      });
+
+      regForm.addEventListener('submit', async e => {
         e.preventDefault();
         const submitBtn = document.querySelector('#reg-form button[type="submit"]');
         const nama = document.getElementById('nama').value.trim();
@@ -201,7 +264,7 @@
         const hasCloud = typeof UsahaCerdasDB !== 'undefined' && UsahaCerdasDB.isConfigured();
         if (submitBtn) {
           submitBtn.disabled = true;
-          submitBtn.textContent = hasCloud ? 'Menyimpan ke database...' : 'Mendaftarkan...';
+          submitBtn.textContent = hasCloud ? 'Memeriksa email...' : 'Menyiapkan verifikasi...';
         }
 
         try {
@@ -209,7 +272,49 @@
             await UsahaCerdasDB.pullAllToLocal();
           }
 
-          const res = registerAccount({ nama, role, usaha, jenisUsaha, lokasiId, bidang, tarif, durasi, email, password });
+          if (getUsers().some(u => u.email.toLowerCase() === email.toLowerCase())) {
+            showErr('Email sudah terdaftar. Silakan masuk atau gunakan email lain.');
+            return;
+          }
+
+          issueVerificationChallenge({ nama, role, usaha, jenisUsaha, lokasiId, bidang, tarif, durasi, email, password });
+        } finally {
+          if (submitBtn) {
+            submitBtn.disabled = false;
+            submitBtn.textContent = 'Lanjut Verifikasi Akun';
+          }
+        }
+      });
+
+      verifyForm.addEventListener('submit', async e => {
+        e.preventDefault();
+        if (!pendingReg) return;
+        const verifyBtn = verifyForm.querySelector('button[type="submit"]');
+        const code = document.getElementById('v-code').value.trim();
+
+        if (!code || code.length !== 6) {
+          showErr('Masukkan 6 digit kode verifikasi.');
+          return;
+        }
+        if (Date.now() > pendingReg.expiresAt) {
+          showErr('Kode verifikasi kedaluwarsa. Klik "Buat Kode Baru".');
+          return;
+        }
+
+        const inputHash = sha256(pendingReg.payload.email.toLowerCase() + '|' + code + '|' + pendingReg.salt);
+        if (inputHash !== pendingReg.tokenHash) {
+          showErr('Kode verifikasi tidak valid (hash SHA-256 tidak cocok).');
+          return;
+        }
+
+        const hasCloud = typeof UsahaCerdasDB !== 'undefined' && UsahaCerdasDB.isConfigured();
+        if (verifyBtn) {
+          verifyBtn.disabled = true;
+          verifyBtn.textContent = hasCloud ? 'Menyimpan ke database...' : 'Mendaftarkan...';
+        }
+
+        try {
+          const res = registerAccount({ ...pendingReg.payload, verifiedSha256: inputHash });
           if (!res.ok) {
             showErr(res.message);
             return;
@@ -220,16 +325,16 @@
             await UsahaCerdasDB.syncAccountState(res.user.email, loadState(res.user.email));
           }
 
-          const loginMode = role === 'pemesan' ? 'pemesan' : role === 'konsultan' ? 'konsultan' : 'usaha';
+          const loginMode = pendingReg.payload.role === 'pemesan' ? 'pemesan' : pendingReg.payload.role === 'konsultan' ? 'konsultan' : 'usaha';
           location.href =
-            'login.html?registered=1&role=' +
+            'login.html?registered=1&verified=1&role=' +
             encodeURIComponent(loginMode) +
             '&email=' +
             encodeURIComponent(res.user.email);
         } finally {
-          if (submitBtn) {
-            submitBtn.disabled = false;
-            submitBtn.textContent = 'Buat Akun';
+          if (verifyBtn) {
+            verifyBtn.disabled = false;
+            verifyBtn.textContent = 'Verifikasi SHA-256 & Buat Akun';
           }
         }
       });
